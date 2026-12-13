@@ -862,8 +862,8 @@ export class CatRig {
     this.quality = quality;
     this.shellSpec =
       quality === 'software'
-        ? { torso: 5, neck: 4, head: 5, ear: 4, tail: 5, leg: 0 }
-        : { torso: 14, neck: 10, head: 14, ear: 10, tail: 12, leg: 4 };
+        ? { torso: 6, neck: 5, head: 6, ear: 4, tail: 6, leg: 0 }
+        : { torso: 22, neck: 16, head: 20, ear: 14, tail: 18, leg: 6 };
 
     this.coatId = initialCoatId;
     this.chonk = 1.0;
@@ -922,10 +922,10 @@ export class CatRig {
     const torsoGeo = createUnifiedTorsoGeometry();
     this.torso = createShellFurObject(torsoGeo, this.furUniforms, {
       shells: this.shellSpec.torso,
-      furHeight: 0.036,
-      combStrength: 0.84,
+      furHeight: 0.027,
+      combStrength: 0.60,
       tileU: 5.0,
-      tileV: 4.0,
+      tileV: 4.2,
       renderOrder: 10,
       castShadow: true,
     });
@@ -941,10 +941,10 @@ export class CatRig {
     const neckGeo = createNeckGeometry();
     this.neck = createShellFurObject(neckGeo, this.furUniforms, {
       shells: this.shellSpec.neck,
-      furHeight: 0.032,
-      combStrength: 0.84,
+      furHeight: 0.025,
+      combStrength: 0.60,
       tileU: 4.4,
-      tileV: 2.3,
+      tileV: 2.5,
       renderOrder: 11,
       castShadow: true,
     });
@@ -958,10 +958,10 @@ export class CatRig {
     const headGeo = createHeadGeometry();
     this.skull = createShellFurObject(headGeo, this.furUniforms, {
       shells: this.shellSpec.head,
-      furHeight: 0.030,
-      combStrength: 0.84,
+      furHeight: 0.022,
+      combStrength: 0.58,
       tileU: 4.4,
-      tileV: 2.8,
+      tileV: 3.0,
       renderOrder: 12,
       castShadow: true,
     });
@@ -1105,10 +1105,10 @@ export class CatRig {
     const outerGeo = createEarOuterGeometry(side);
     const outerFur = createShellFurObject(outerGeo, this.furUniforms, {
       shells: this.shellSpec.ear,
-      furHeight: 0.019,
-      combStrength: 0.72,
-      tileU: 2.0,
-      tileV: 1.8,
+      furHeight: 0.015,
+      combStrength: 0.55,
+      tileU: 2.2,
+      tileV: 2.0,
       renderOrder: 13,
       castShadow: true,
     });
@@ -1153,10 +1153,10 @@ export class CatRig {
       const legGeo = createLegGeometry(spec.x, spec.z);
       const legFur = createShellFurObject(legGeo, this.furUniforms, {
         shells: this.shellSpec.leg,
-        furHeight: 0.018,
-        combStrength: 0.72,
-        tileU: 1.5,
-        tileV: 1.5,
+        furHeight: 0.015,
+        combStrength: 0.55,
+        tileU: 1.6,
+        tileV: 1.6,
         renderOrder: 8,
         castShadow: true,
       });
@@ -1171,10 +1171,10 @@ export class CatRig {
     const tailGeo = createTailGeometry();
     this.tail = createShellFurObject(tailGeo, this.furUniforms, {
       shells: this.shellSpec.tail,
-      furHeight: 0.038,
-      combStrength: 0.76,
-      tileU: 2.0,
-      tileV: 3.5,
+      furHeight: 0.030,
+      combStrength: 0.58,
+      tileU: 2.2,
+      tileV: 3.8,
       isTail: true,
       renderOrder: 11,
       castShadow: true,

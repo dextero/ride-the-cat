@@ -99,14 +99,14 @@ function getFurStrandTexture() {
     }
   }
 
-  // Three overlapping layers of sleek, elongated silky hair streaks along V:
+  // Three overlapping layers of dense, fine short-haired feline fur strokes (~3:1 aspect):
   //   Layer 0: plush secondary down hairs (velvety body & gap-free lower coverage)
-  //   Layer 1: sleek mid-coat silky hairs (coherent flowing locks)
-  //   Layer 2: fine luminous guard hairs (delicate tapered outer wisps & fast outer-shell early discard)
+  //   Layer 1: fine mid-coat hairs (soft coherent locks without long barcode slicing)
+  //   Layer 2: delicate silky guard tips (feathered outer halo & fast outer-shell early discard)
   const layers = [
-    { count: 5200, rxMin: 1.85, rxSpan: 1.25, ryMin: 8.5, rySpan: 6.5, hMin: 0.36, hSpan: 0.26, idJitter: 0.20 },
-    { count: 4800, rxMin: 1.30, rxSpan: 0.85, ryMin: 11.5, rySpan: 8.5, hMin: 0.54, hSpan: 0.26, idJitter: 0.26 },
-    { count: 2600, rxMin: 0.95, rxSpan: 0.60, ryMin: 13.0, rySpan: 10.5, hMin: 0.74, hSpan: 0.26, idJitter: 0.32 },
+    { count: 10500, rxMin: 1.55, rxSpan: 0.95, ryMin: 3.4, rySpan: 2.2, hMin: 0.36, hSpan: 0.28, idJitter: 0.18 },
+    { count: 9000, rxMin: 1.15, rxSpan: 0.70, ryMin: 4.2, rySpan: 2.8, hMin: 0.56, hSpan: 0.26, idJitter: 0.24 },
+    { count: 5200, rxMin: 0.85, rxSpan: 0.50, ryMin: 4.6, rySpan: 3.0, hMin: 0.76, hSpan: 0.24, idJitter: 0.30 },
   ];
 
   const TWO_PI = Math.PI * 2;
@@ -627,30 +627,35 @@ void main() {
   float strandHeight = strand.r;
   float clumpId = strand.g;
 
+  vec3 N = normalize(vWorldNormal);
+  vec3 V = normalize(cameraPosition - vWorldPos);
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
+
   float alpha = 1.0;
   float strandTip = h;
   float effH = h;
 
   if (uIsBase < 0.5) {
-    // Smooth adaptive alpha feathering: slightly wider edge on 4-5 software shells so zero slicing appears
-    float edge = uShellCount < 7.0 ? 0.135 : 0.105;
+    // Grazing-angle silhouette feathering: smoothly fades outer shells before inter-shell gaps can
+    // separate into visible onion-skin contour ribbons along the curved cheeks and flanks!
+    float grazeFade = smoothstep(0.015, 0.14 + h * 0.46, ndv);
+    float edge = (uShellCount < 8.0 ? 0.145 : 0.115) + (1.0 - ndv) * 0.055;
     alpha = smoothstep(h - edge, h + edge, strandHeight);
-    alpha = clamp(alpha + smoothstep(0.30, 0.0, h) * 0.42, 0.0, 1.0);
-    alpha *= mix(1.0, 0.86, smoothstep(0.72, 1.0, h));
+    alpha = clamp(alpha + smoothstep(0.34, 0.0, h) * 0.48, 0.0, 1.0);
+    alpha *= mix(1.0, 0.85, smoothstep(0.70, 1.0, h));
+    alpha *= mix(0.28 * (1.0 - h), 1.0, grazeFade);
     // Early discard BEFORE coat pattern fetches and lighting math!
-    if (alpha < 0.06) discard;
+    if (alpha < 0.05) discard;
     strandTip = clamp(h / max(strandHeight, 0.28), 0.0, 1.0);
-    effH = clamp(mix(0.30, 1.0, h) * (0.86 + 0.14 * strandHeight), 0.24, 1.0);
+    effH = clamp(mix(0.32, 1.0, h) * (0.86 + 0.14 * strandHeight), 0.26, 1.0);
   } else {
     // Seamless undercoat-to-shell continuity:
-    // If mesh has 0 shells (e.g., software-mode legs), render full plush surface depth;
-    // otherwise smoothly match the root-to-lower-mid fur bed directly beneath shell 0.
     if (uShellCount < 0.5) {
       strandTip = clamp(strandHeight * 0.85, 0.0, 1.0);
       effH = 0.54 + strandHeight * 0.42;
     } else {
-      strandTip = strandHeight * 0.38;
-      effH = mix(0.24, 0.48, strandHeight);
+      strandTip = strandHeight * 0.42;
+      effH = mix(0.30, 0.54, strandHeight);
     }
   }
 
@@ -659,7 +664,6 @@ void main() {
   vec3 albedo = pow(max(rawSrgb, vec3(0.0005)), vec3(2.2));
 
   // Safe orthonormal tangent frame (guards against NaN at poles/ear tips where flow || N)
-  vec3 N = normalize(vWorldNormal);
   vec3 rawT = vWorldTangent - N * dot(vWorldTangent, N);
   float tLen = length(rawT);
   vec3 T = tLen > 0.001
@@ -668,25 +672,22 @@ void main() {
   vec3 B = normalize(cross(N, T));
 
   // Smooth tactile hair-scale micro-normal perturbation (matched seamlessly between base & shells)
-  vec2 microN = (strand.ba * 2.0 - 1.0) * (0.34 + 0.34 * effH);
-  vec3 hairN = normalize(N + B * microN.x + T * microN.y * 0.42);
+  vec2 microN = (strand.ba * 2.0 - 1.0) * (0.30 + 0.30 * effH);
+  vec3 hairN = normalize(N + B * microN.x + T * microN.y * 0.40);
 
-  vec3 V = normalize(cameraPosition - vWorldPos);
   vec3 L = normalize(uSunDir);
 
-  // Velvety wrap-diffuse lighting (soft fur multi-scattering)
+  // Soft fur multi-scattering wrap-diffuse so shaded flanks stay warm & velvety instead of black
   float ndl = dot(hairN, L);
-  float wrapDiff = clamp((ndl + 0.52) / 1.52, 0.0, 1.0);
-  float sunFactor = wrapDiff * uSunIntensity * (0.43 + uSunbeamBoost * 0.14);
+  float wrapDiff = clamp((ndl + 0.66) / 1.66, 0.0, 1.0);
+  float sunFactor = wrapDiff * uSunIntensity * (0.42 + uSunbeamBoost * 0.13);
 
-  // Hemisphere + warm room ambient
+  // Warm apartment hemisphere + ambient bounce light (prevents pitch-black shadowed sides)
   float hemiBlend = hairN.y * 0.5 + 0.5;
-  vec3 hemiLight = mix(uHemiGround, uHemiSky, hemiBlend) * uHemiIntensity * 0.58;
-  vec3 ambLight = uAmbientColor * uAmbientIntensity * 0.48;
+  vec3 hemiLight = mix(uHemiGround, uHemiSky, hemiBlend) * uHemiIntensity * 0.68;
+  vec3 ambLight = uAmbientColor * uAmbientIntensity * 0.58;
 
-  // Dual-lobe Kajiya-Kay anisotropic silky hair sheen along the grooming flow:
-  //   Modulated by sun-facing normal alignment & soft half-vector dome so sheen hugs curved sunlit silk
-  //   rather than flooding flatly wherever T is perpendicular to H (e.g. steep downward neck views).
+  // Dual-lobe Kajiya-Kay anisotropic silky hair sheen along the grooming flow
   vec3 H = normalize(L + V);
   float lockShift = (clumpId - 0.5) * 0.14;
   vec3 T1 = normalize(T + hairN * (0.24 + lockShift));
@@ -715,18 +716,18 @@ void main() {
   float skyDome = pow(max(0.0, N.y), 1.6) * (0.35 + 0.65 * pow(max(0.0, dot(hairN, Hsky)), 4.0));
   vec3 skySheen = uHemiSky * uHemiIntensity * pow(sinTHSky, 28.0) * mix(0.010, 0.022, isGlossyDark) * tipSheenWeight * skyDome;
 
-  // Tight grazing backlit silhouette halo (power 4.2 keeps interior neck/shoulder surfaces clean & unbleached)
-  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.2);
-  float backLight = 0.42 + 0.58 * max(0.0, dot(V, -L) * 0.5 + 0.5);
-  float seamSoften = smoothstep(-0.30, 0.50, dot(N, L) * 0.55 + N.y * 0.45);
-  vec3 envRim = mix(uSunColor, uHemiSky, 0.35);
-  vec3 rimColor = mix(albedo * 1.15 + vec3(0.012), envRim * 0.42, mix(0.28, 0.38, isGlossyDark));
-  vec3 rimLight = rimColor * fresnel * backLight * seamSoften * (0.12 + 0.52 * effH) * (0.14 + 0.10 * uSunIntensity);
+  // Soft translucent silhouette fuzz halo (stays gently warm even on shaded flanks!)
+  float fresnel = pow(1.0 - ndv, 3.8);
+  float backLight = 0.52 + 0.48 * max(0.0, dot(V, -L) * 0.5 + 0.5);
+  float rimBounce = 0.36 + 0.64 * smoothstep(-0.45, 0.50, dot(N, L) * 0.55 + N.y * 0.45);
+  vec3 envRim = mix(uSunColor, uAmbientColor, 0.45);
+  vec3 rimColor = mix(albedo * 1.25 + vec3(0.014), envRim * 0.42, mix(0.26, 0.34, isGlossyDark));
+  vec3 rimLight = rimColor * fresnel * backLight * rimBounce * (0.18 + 0.54 * effH) * (0.18 + 0.10 * uSunIntensity);
 
-  // Physically inspired subsurface multi-scattering root-to-tip AO (rich warm depth, never muddy gray!)
-  float ao = mix(0.36, 1.0, pow(effH, 0.54));
-  vec3 deepSubsurface = albedo * mix(albedo, vec3(0.44), 0.40) * 0.60;
-  vec3 aoAlbedo = mix(deepSubsurface, albedo, pow(effH, 0.54));
+  // Warm root-to-tip subsurface AO (never squaring dark stripes into ink black!)
+  float ao = mix(0.46, 1.0, pow(effH, 0.52));
+  vec3 deepSubsurface = albedo * 0.46;
+  vec3 aoAlbedo = mix(deepSubsurface, albedo, pow(effH, 0.52));
 
   vec3 lit = aoAlbedo * (ambLight + hemiLight + uSunColor * sunFactor) + (specCol + skySheen) * ao + rimLight;
 
@@ -864,8 +865,8 @@ export function createShellFurObject(
     const shellHeights = new Float32Array(shells);
     for (let i = 0; i < shells; i++) {
       const t = (i + 1) / shells;
-      // Slightly denser shells near the base eliminate base-to-shell seams at grazing angles
-      shellHeights[i] = Math.pow(t, 1.12);
+      // Tighter spacing toward outer tips eliminates visible shell slicing along curved silhouettes
+      shellHeights[i] = Math.pow(t, 0.86);
     }
     shellGeo.setAttribute('aShellH', new THREE.InstancedBufferAttribute(shellHeights, 1));
 
