@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>Ride the Cat Simulator — 猫乗馬シミュレーター</title>
+    <title>Ride the Cat Simulator — 猫乗りシミュレーター</title>
     <meta
       name="description"
       content="Ride a house cat at tiny borrower scale through a sunlit apartment loop — prowl across woven rugs, duck under the coffee table, weave through potted Monstera jungles, and unleash 3 AM zoomies."
@@ -21,7 +21,7 @@
     />
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
-  <body data-mood="morning" data-state="initial">
+  <body data-mood="morning" data-state="initial" data-gait="loaf">
     <main id="ride" aria-label="Ride the Cat 3D Simulator">
       <canvas
         id="view"
@@ -198,7 +198,7 @@
 
         <div class="gait-divider" aria-hidden="true"></div>
 
-        <button type="button" class="gait-btn" data-gait="loaf" aria-pressed="false" title="Loaf / Stop (1)">
+        <button type="button" class="gait-btn" data-gait="loaf" aria-pressed="true" title="Loaf / Stop (1)">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M5 16.5c0-4.2 3-7.5 7-7.5s7 3.3 7 7.5c0 1.2-.8 2-2 2H7c-1.2 0-2-.8-2-2z" />
             <path d="M7.5 9.8L6.8 6.5l3 1.7M16.5 9.8l.7-3.3-3 1.7" />
@@ -206,7 +206,7 @@
           <span>Loaf</span>
         </button>
 
-        <button type="button" class="gait-btn" data-gait="prowl" aria-pressed="true" title="Prowl (2)">
+        <button type="button" class="gait-btn" data-gait="prowl" aria-pressed="false" title="Prowl (2)">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="8" cy="9" r="1.7" />
             <circle cx="12" cy="7.5" r="1.7" />
@@ -282,7 +282,7 @@
           <a href="https://pet-the-cat.pages.dev/" target="_blank" rel="noopener noreferrer">Pet the Cat</a>
           <span aria-hidden="true">·</span>
           <a href="https://ride-the-horse.pages.dev/" target="_blank" rel="noopener noreferrer">Ride the Horse</a>
-          <span aria-hidden="true">·</span>
+          <span class="credit-note-sep" aria-hidden="true">·</span>
           <span class="credit-note">Unofficial companion</span>
         </footer>
       </div>

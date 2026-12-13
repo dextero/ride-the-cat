@@ -63,7 +63,15 @@ class RideTheCatApp {
 
     this.clock = new THREE.Clock();
     this._animate = this._animate.bind(this);
-    requestAnimationFrame(this._animate);
+    this._scheduleNextFrame();
+  }
+
+  _scheduleNextFrame() {
+    if (this.isSoftwareGpu) {
+      setTimeout(() => requestAnimationFrame(this._animate), 42);
+    } else {
+      requestAnimationFrame(this._animate);
+    }
   }
 
   _setupThree(initialCoat) {
@@ -72,9 +80,15 @@ class RideTheCatApp {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+    const gl = this.renderer.getContext();
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const gpuStr = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+    this.isSoftwareGpu = /swiftshader|llvmpipe|software|mesa offscreen|subzero/i.test(gpuStr);
+
+    this.renderer.setPixelRatio(this.isSoftwareGpu ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = !this.isSoftwareGpu;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
@@ -88,7 +102,8 @@ class RideTheCatApp {
     );
 
     this.world = new ApartmentWorld(this.scene);
-    this.cat = new CatRig(initialCoat);
+    this.cat = new CatRig(initialCoat, { quality: this.isSoftwareGpu ? 'software' : 'high' });
+    this.cat.syncLighting(this.world, 0.85);
     this.scene.add(this.cat.root);
 
     // Mount camera inside cat's rider anchor with Yaw -> Pitch rig
@@ -413,6 +428,7 @@ class RideTheCatApp {
     const mood = this.world.setMood(moodId);
     document.body.dataset.mood = moodId;
     this.renderer.toneMappingExposure = mood.exposure;
+    this.cat.syncLighting(this.world, this.cat.furUniforms.uSunbeamBoost.value);
 
     for (const btn of this.moodButtons) {
       btn.setAttribute('aria-pressed', String(btn.dataset.moodBtn === moodId));
@@ -434,6 +450,11 @@ class RideTheCatApp {
     const tangent = this.world.trailCurve.getTangentAt(((this.u % 1) + 1) % 1);
     if (this.direction < 0) tangent.negate();
 
+    // Prevent Catmull-Rom overshoot below the hardwood floor or woven rug
+    const surface = this.world.getSurfaceAt(pos);
+    const floorLift = surface === 'rug' ? 0.095 : surface === 'tile' ? 0.03 : 0.0;
+    pos.y = Math.max(floorLift, pos.y);
+
     const targetYaw = Math.atan2(tangent.x, tangent.z);
 
     if (immediate) {
@@ -451,7 +472,7 @@ class RideTheCatApp {
     this.cat.root.position.copy(pos);
     this.cat.root.rotation.y = this.headingYaw;
 
-    // Gentle pitch along cushion ramp
+    // Gentle pitch along cushion ramp (rotation.order === 'YXZ' so pitch is strictly local!)
     const horizLen = Math.hypot(tangent.x, tangent.z) || 1;
     const slopePitch = -Math.atan2(tangent.y, horizLen);
     this.cat.root.rotation.x = THREE.MathUtils.lerp(
@@ -459,6 +480,10 @@ class RideTheCatApp {
       slopePitch,
       immediate ? 1 : Math.min(1, dt * 6)
     );
+
+    // Subtle sunlit fur boost when passing through the north-window sunbeams
+    const sunProx = THREE.MathUtils.clamp((-pos.z - 8) / 14, 0, 1);
+    this.cat.furUniforms.uSunbeamBoost.value = sunProx;
 
     // Sync SVG mini-map marker
     const m = worldToMap(pos.x, pos.z);
@@ -477,8 +502,6 @@ class RideTheCatApp {
   }
 
   _animate() {
-    requestAnimationFrame(this._animate);
-
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const elapsed = this.clock.elapsedTime;
 
@@ -548,6 +571,7 @@ class RideTheCatApp {
     this.world.update(elapsed);
 
     this.renderer.render(this.scene, this.camera);
+    this._scheduleNextFrame();
   }
 }
 

@@ -647,7 +647,7 @@ body[data-state='riding'] .gait-bar {
   place-items: center;
 }
 
-.stamina-ring {
+.gait-btn .stamina-ring {
   position: absolute;
   inset: -2px;
   width: 30px;
@@ -672,11 +672,16 @@ body[data-state='riding'] .gait-bar {
   transition: stroke-dashoffset 0.1s linear;
 }
 
-.zoomies-bolt {
-  width: 14px !important;
-  height: 14px !important;
-  fill: currentColor !important;
-  stroke: none !important;
+.gait-btn .zoomies-bolt {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+  stroke: none;
+}
+
+.gait-btn .zoomies-bolt polygon {
+  fill: currentColor;
+  stroke: none;
 }
 
 /* Bottom-Left Coat Picker & Credit Bar */
@@ -852,38 +857,111 @@ body[data-state='riding'] .gait-bar {
 
 /* Responsive adjustments for smaller screens */
 @media (max-width: 720px) {
+  .hud-topleft {
+    top: 10px;
+    left: 10px;
+  }
+
   .map-card {
-    width: 146px;
-    padding: 7px 7px 6px;
+    width: 106px;
+    padding: 6px 6px 5px;
+    border-radius: 13px;
+  }
+
+  .map-footer {
+    margin-top: 4px;
+    font-size: 0.64rem;
   }
 
   .speed-pill {
     display: none;
   }
 
+  .corner-controls {
+    top: 10px;
+    right: 10px;
+    gap: 5px;
+  }
+
+  .pill-group {
+    padding: 3px;
+    gap: 1px;
+  }
+
+  .icon-btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  .icon-btn.solo {
+    width: 34px;
+    height: 34px;
+  }
+
+  .icon-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .cushion-link {
+    top: 52px;
+    right: 10px;
+    gap: 6px;
+    padding: 6px 10px;
+    font-size: 0.71rem;
+    max-width: calc(100vw - 130px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .gait-bar {
-    bottom: 72px;
+    bottom: 66px;
     padding: 5px 6px;
     gap: 2px;
   }
 
   .gait-btn {
-    min-width: 54px;
+    min-width: 52px;
     height: 48px;
-    padding: 4px 7px;
-    font-size: 0.68rem;
+    padding: 4px 6px;
+    font-size: 0.66rem;
+  }
+
+  #toast {
+    bottom: 126px;
   }
 
   .hud-bottomleft {
-    bottom: 12px;
-    left: 12px;
+    bottom: 10px;
+    left: 10px;
+    right: 10px;
     flex-direction: row;
     align-items: center;
-    right: 12px;
     justify-content: space-between;
+    gap: 6px;
   }
 
-  .credit-note {
+  .coat-toggle {
+    padding: 6px 9px 6px 7px;
+    gap: 6px;
+    font-size: 0.74rem;
+  }
+
+  .swatch-dot {
+    width: 17px;
+    height: 17px;
+  }
+
+  .credit-links {
+    padding: 5px 8px;
+    gap: 5px;
+    font-size: 0.68rem;
+    white-space: nowrap;
+  }
+
+  .credit-note,
+  .credit-note-sep {
     display: none;
   }
 }

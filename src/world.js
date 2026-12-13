@@ -168,7 +168,7 @@ export class ApartmentWorld {
     this.sunLight = new THREE.DirectionalLight(0xfff0cc, 2.3);
     this.sunLight.position.set(14, 24, -34);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 4;
     this.sunLight.shadow.camera.far = 95;
     const d = 38;
@@ -226,9 +226,9 @@ export class ApartmentWorld {
       this.group.add(base);
     };
 
-    addWall(74, 22, 0, 27.5, 0);          // South wall
-    addWall(58, 22, 35.5, 0, Math.PI / 2); // East wall
-    addWall(58, 22, -35.5, 0, Math.PI / 2); // West wall
+    addWall(76, 22.8, 0, 27.5, 0);          // South wall (overlaps corners cleanly)
+    addWall(60, 22.8, 35.5, 0, Math.PI / 2); // East wall
+    addWall(60, 22.8, -35.5, 0, Math.PI / 2); // West wall
 
     // Framed botanical & cat wall art on East & South walls
     this._addWallFrame(34.8, 10.5, -5, -Math.PI / 2, 0x6f8c69, 0xeadbc5);
@@ -264,51 +264,99 @@ export class ApartmentWorld {
     this.group.add(g);
   }
 
+  _createFeatheredBeamTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    const img = ctx.createImageData(256, 256);
+    for (let y = 0; y < 256; y++) {
+      const ny = y / 255;
+      // Softly fade top and bottom so beam never ends in a hard polygon edge
+      const vFade = Math.sin(ny * Math.PI) * Math.pow(1.0 - ny * 0.65, 1.3);
+      for (let x = 0; x < 256; x++) {
+        const nx = x / 255;
+        const hFade = Math.pow(Math.sin(nx * Math.PI), 1.7);
+        // Subtle window-pane light streaks
+        const streak = 0.72 + 0.28 * Math.pow(Math.sin(nx * Math.PI * 2.0), 2.0);
+        const a = Math.max(0, Math.min(255, Math.round(vFade * hFade * streak * 255)));
+        const idx = (y * 256 + x) * 4;
+        img.data[idx] = 255;
+        img.data[idx + 1] = 255;
+        img.data[idx + 2] = 255;
+        img.data[idx + 3] = a;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(c);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  _createSoftOvalGlowTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    const grad = ctx.createRadialGradient(128, 128, 18, 128, 128, 124);
+    grad.addColorStop(0, 'rgba(255,255,255,0.95)');
+    grad.addColorStop(0.55, 'rgba(255,255,255,0.45)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+    const tex = new THREE.CanvasTexture(c);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
   _buildWindowWall() {
-    // North wall (z = -26.5) with 3 wide tall apartment windows letting sunlight pour in!
+    // North wall (z = -26.5) with 3 wide sunlit windows & zero seam gaps
     const wallMat = new THREE.MeshStandardMaterial({ color: 0xf1e8da, roughness: 0.92 });
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x9b6e44, roughness: 0.68 });
+    const baseboardMat = new THREE.MeshStandardMaterial({ color: 0xdccbb4, roughness: 0.75 });
     const curtainMat = new THREE.MeshStandardMaterial({
       color: 0xfdfaf4,
-      roughness: 0.9,
+      roughness: 0.92,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.78,
       side: THREE.DoubleSide,
     });
 
-    // Wall pillars between and outside windows
+    // Exact non-gapped wall pillars framing openings at [-25.5,-16.5], [-9,9], [16.5,25.5]
     const pillars = [
-      { x: -30, w: 12 },
-      { x: -12, w: 6 },
-      { x: 12, w: 6 },
-      { x: 30, w: 12 },
+      { x: -31.0, w: 11.2 },
+      { x: -12.75, w: 7.7 },
+      { x: 12.75, w: 7.7 },
+      { x: 31.0, w: 11.2 },
     ];
     for (const p of pillars) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(p.w, 22, 1.2), wallMat);
-      mesh.position.set(p.x, 11, -26.5);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(p.w, 22.8, 1.3), wallMat);
+      mesh.position.set(p.x, 11.2, -26.5);
       mesh.receiveShadow = true;
       this.group.add(mesh);
     }
 
-    // Header above windows & sill below
-    const header = new THREE.Mesh(new THREE.BoxGeometry(74, 4.5, 1.2), wallMat);
-    header.position.set(0, 19.75, -26.5);
+    // Header above windows & continuous wall below sills (overlapping edges cleanly)
+    const header = new THREE.Mesh(new THREE.BoxGeometry(76, 5.2, 1.3), wallMat);
+    header.position.set(0, 19.9, -26.5);
     this.group.add(header);
 
-    const sillWall = new THREE.Mesh(new THREE.BoxGeometry(74, 2.2, 1.2), wallMat);
-    sillWall.position.set(0, 1.1, -26.5);
+    const sillWall = new THREE.Mesh(new THREE.BoxGeometry(76, 2.5, 1.3), wallMat);
+    sillWall.position.set(0, 1.15, -26.5);
+    sillWall.receiveShadow = true;
     this.group.add(sillWall);
 
-    const sillLedge = new THREE.Mesh(new THREE.BoxGeometry(62, 0.45, 2.4), frameMat);
-    sillLedge.position.set(0, 2.3, -25.8);
-    sillLedge.receiveShadow = true;
-    this.group.add(sillLedge);
+    const northBaseboard = new THREE.Mesh(new THREE.BoxGeometry(76, 1.35, 1.45), baseboardMat);
+    northBaseboard.position.set(0, 0.675, -26.4);
+    this.group.add(northBaseboard);
 
-    // Three sunlit windows (x = -21, 0, 21)
+    // Three sunlit windows (x = -21, 0, 21) with fitted sills & 4-sided trim frames
     const winCenters = [-21, 0, 21];
-    const winWidths = [12, 18, 12];
+    const winWidths = [9, 18, 9];
+    const beamTex = this._createFeatheredBeamTexture();
     const beamMat = new THREE.MeshBasicMaterial({
       color: 0xfff2c2,
+      map: beamTex,
       transparent: true,
       opacity: 0.16,
       depthWrite: false,
@@ -318,41 +366,65 @@ export class ApartmentWorld {
 
     winCenters.forEach((wx, idx) => {
       const ww = winWidths[idx];
-      const wh = 15.2;
+      const wh = 15.0;
+      const wy = 9.9;
 
-      // Sky backdrop behind window glass
+      // Sky backdrop neatly tucked behind window opening
       const skyPaneMat = new THREE.MeshBasicMaterial({ color: 0x9fd0f5 });
-      const skyPane = new THREE.Mesh(new THREE.PlaneGeometry(ww, wh), skyPaneMat);
-      skyPane.position.set(wx, 9.8, -27.2);
+      const skyPane = new THREE.Mesh(new THREE.PlaneGeometry(ww + 0.6, wh + 0.6), skyPaneMat);
+      skyPane.position.set(wx, wy, -27.25);
       this.group.add(skyPane);
       this.windowPanes.push(skyPaneMat);
 
-      // Wooden mullions (cross bars)
-      const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.35, wh, 0.5), frameMat);
-      vBar.position.set(wx, 9.8, -26.4);
+      // Fitted wooden window sill & 4-sided perimeter casing (never extends across bare walls!)
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(ww + 1.1, 0.42, 1.9), frameMat);
+      sill.position.set(wx, 2.35, -26.05);
+      sill.receiveShadow = true;
+      this.group.add(sill);
+
+      const topCasing = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.9, 0.42, 1.55), frameMat);
+      topCasing.position.set(wx, 17.45, -26.35);
+      this.group.add(topCasing);
+
+      for (const side of [-1, 1]) {
+        const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.42, wh + 0.4, 1.55), frameMat);
+        jamb.position.set(wx + side * (ww * 0.5 + 0.15), wy, -26.35);
+        this.group.add(jamb);
+      }
+
+      // Wooden cross mullions
+      const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.32, wh, 0.42), frameMat);
+      vBar.position.set(wx, wy, -26.4);
       this.group.add(vBar);
 
-      const hBar = new THREE.Mesh(new THREE.BoxGeometry(ww, 0.35, 0.5), frameMat);
+      const hBar = new THREE.Mesh(new THREE.BoxGeometry(ww, 0.32, 0.42), frameMat);
       hBar.position.set(wx, 10.6, -26.4);
       this.group.add(hBar);
 
-      // Swaying sheer linen curtains on both sides of the central window
+      // Curtain rod & softly swaying sheer linen curtains on the central window (clear of sill!)
       if (idx === 1) {
+        const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, ww + 3.4, 10), frameMat);
+        rod.rotation.z = Math.PI * 0.5;
+        rod.position.set(wx, 18.0, -24.55);
+        this.group.add(rod);
+
         for (const side of [-1, 1]) {
-          const curtGeo = new THREE.PlaneGeometry(4.2, 17, 6, 12);
+          const curtGeo = new THREE.PlaneGeometry(3.8, 14.8, 6, 12);
           const curtain = new THREE.Mesh(curtGeo, curtainMat);
-          curtain.position.set(wx + side * (ww * 0.5 - 1.2), 10.2, -25.1);
-          curtain.rotation.y = side * 0.14;
+          curtain.position.set(wx + side * (ww * 0.5 - 0.6), 10.55, -24.5);
+          curtain.rotation.y = side * 0.12;
           this.group.add(curtain);
           this.curtains.push({ mesh: curtain, basePos: curtain.position.clone(), side });
         }
       }
 
-      // Diagonal volumetric sunbeam shaft streaming into the apartment!
-      const beam = new THREE.Mesh(new THREE.PlaneGeometry(ww * 0.85, 22), beamMat.clone());
-      beam.position.set(wx + 1.5, 7.2, -16.5);
-      beam.rotation.x = -Math.PI * 0.27;
-      beam.rotation.y = 0.08;
+      // Soft feathered volumetric sunbeam shaft (confined cleanly inside the sunlit room zone!)
+      const beamW = ww * 0.88;
+      const beamLen = idx === 1 ? 18.5 : 14.5;
+      const beam = new THREE.Mesh(new THREE.PlaneGeometry(beamW, beamLen), beamMat.clone());
+      beam.position.set(wx + (idx === 2 ? -1.4 : 0.8), 6.4, -18.8);
+      beam.rotation.x = -Math.PI * 0.28;
+      beam.rotation.y = idx === 2 ? -0.05 : 0.05;
       this.group.add(beam);
       this.sunbeams.push(beam);
     });
@@ -386,18 +458,19 @@ export class ApartmentWorld {
     bolster.receiveShadow = true;
     this.group.add(bolster);
 
-    // Bright sunlit patch decal right on the cushion
+    // Soft feathered sunlit glow pool right on the linen cushion
     const sunPatch = new THREE.Mesh(
-      new THREE.PlaneGeometry(7.2, 5.4),
+      new THREE.PlaneGeometry(7.6, 5.8),
       new THREE.MeshBasicMaterial({
         color: 0xfff5d4,
+        map: this._createSoftOvalGlowTexture(),
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.24,
         depthWrite: false,
       })
     );
     sunPatch.rotation.x = -Math.PI * 0.5;
-    sunPatch.position.set(0.3, 0.405, -17.9);
+    sunPatch.position.set(0.2, 0.405, -17.9);
     this.group.add(sunPatch);
     this.sunbeams.push(sunPatch);
   }
