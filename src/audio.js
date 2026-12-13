@@ -2,8 +2,10 @@
  * Zero-dependency procedural Web Audio engine for Ride the Cat Simulator:
  * - Realistic two-phase feline purr motor (inhale/exhale breathing cycle, glottal-pulse
  *   harmonics, warm 48-110 Hz chest resonance, laryngeal-fluttered breath air, organic micro-jitter)
- * - Formant-synthesized feline meows, trills & chirps (glottal harmonic source -> parallel F1/F2/F3
- *   vocal-tract formants with vowel sweeps, soft nasal "m" onset, breathy air, enveloped rolled-R)
+ * - Physically modeled 8 cm feline vocal-tract meows, trills & chirps (smooth C1 glottal flow
+ *   source with organic pitch jitter/shimmer & onset/tail vocal-fold creak -> 4-stage cascaded
+ *   feline formant resonators F1-F4 + closed-mouth nasal [m] path tracking 1.72x F0 + nasal
+ *   antiresonance + formant-shaped aspiration breath + subtle living-room early reflections)
  * - Surface-aware padded paw footsteps (cushion, rug, hardwood, tile) with subtle brass jingle bell
  */
 
@@ -18,286 +20,490 @@ function randRange(min, max) {
   return min + Math.random() * (max - min);
 }
 
+// Smooth cubic Hermite interpolation over [u, value] trajectory keyframes
+function evalSmoothCurve(points, u) {
+  if (u <= points[0][0]) return points[0][1];
+  const last = points[points.length - 1];
+  if (u >= last[0]) return last[1];
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i];
+    const p1 = points[i + 1];
+    if (u >= p0[0] && u <= p1[0]) {
+      const f = (u - p0[0]) / Math.max(1e-6, p1[0] - p0[0]);
+      const s = f * f * (3 - 2 * f);
+      return p0[1] + (p1[1] - p0[1]) * s;
+    }
+  }
+  return last[1];
+}
+
+// Smooth C1 feline glottal flow derivative (warm fleshy vocal folds without synthetic sawtooth buzz)
+function smoothFelineGlottal(phase, oq, softness) {
+  const tp = oq * 0.6;
+  const tc = Math.min(0.98, oq + softness * (1 - oq));
+  if (phase < tp) {
+    return 0.52 * Math.sin((Math.PI * phase) / tp);
+  }
+  if (phase < oq) {
+    const x = (phase - tp) / Math.max(0.01, oq - tp);
+    const s = Math.sin(Math.PI * 0.5 * x);
+    return -1.02 * s * (0.38 + 0.62 * s);
+  }
+  if (phase < tc) {
+    const x = (phase - oq) / Math.max(0.005, tc - oq);
+    return -1.02 * 0.5 * (1 + Math.cos(Math.PI * x));
+  }
+  return 0;
+}
+
+function calcResonatorCoeffs(freq, bw, sr, out) {
+  const f = Math.min(sr * 0.44, Math.max(70, freq));
+  const b = Math.max(35, bw);
+  const r = Math.exp((-Math.PI * b) / sr);
+  const c = -(r * r);
+  const b1 = 2 * r * Math.cos((2 * Math.PI * f) / sr);
+  out[0] = 1 - b1 - c;
+  out[1] = b1;
+  out[2] = c;
+}
+
+function calcOnePoleAlpha(freq, sr) {
+  const f = Math.min(sr * 0.45, Math.max(40, freq));
+  return 1 - Math.exp((-2 * Math.PI * f) / sr);
+}
+
+/**
+ * Domestic cat (~8 cm vocal tract) vocalization presets grounded in measured feline acoustics
+ * (F1 ~1300->600 Hz jaw open-to-close sweep, F2 ~3900->2500 Hz, F3 ~6400->5000 Hz,
+ * friendly adult F0 ~450-820 Hz, closed-mouth rising purr-trills ~285-575 Hz).
+ */
 const VOCAL_PRESETS = {
-  // Affectionate rising "mrrp?" trill (closed-mouth roll opening into soft questioning vowel)
-  trill: {
-    durRange: [0.27, 0.35],
-    gain: 0.21,
-    pitchPoints: [
-      [0.0, 325],
-      [0.34, 365],
-      [0.78, 605],
-      [1.0, 560],
-    ],
-    f1Points: [
-      [0.0, 420],
-      [0.42, 540],
-      [0.78, 700],
-      [1.0, 580],
-    ],
-    f2Points: [
-      [0.0, 1180],
-      [0.42, 1520],
-      [0.78, 1860],
-      [1.0, 1520],
-    ],
-    f3Points: [
-      [0.0, 2450],
-      [0.5, 2850],
-      [1.0, 2680],
-    ],
-    f1Q: 4.8,
-    f2Q: 6.4,
-    f3Q: 7.5,
-    f1Gain: 1.0,
-    f2Gain: 0.6,
-    f3Gain: 0.24,
-    nasalGain: 0.62,
-    nasalFreq: 490,
-    mouthOpenNorm: 0.24,
-    trillHz: 28.5,
-    trillPitchDepth: 23,
-    trillAmpDepth: 0.34,
-    trillEndNorm: 0.72,
-    vibratoHz: 6.1,
-    vibratoDepth: 6,
-    breathGain: 0.09,
-  },
-
-  // Sweet, tender "mew" vocalization
-  mew: {
-    durRange: [0.28, 0.38],
-    gain: 0.19,
-    pitchPoints: [
-      [0.0, 470],
-      [0.38, 645],
-      [0.75, 580],
-      [1.0, 495],
-    ],
-    f1Points: [
-      [0.0, 430],
-      [0.32, 590],
-      [0.65, 680],
-      [1.0, 500],
-    ],
-    f2Points: [
-      [0.0, 1320],
-      [0.32, 2240],
-      [0.68, 1580],
-      [1.0, 1120],
-    ],
-    f3Points: [
-      [0.0, 2650],
-      [0.35, 3320],
-      [1.0, 2620],
-    ],
-    f1Q: 5.0,
-    f2Q: 6.8,
-    f3Q: 8.2,
-    f1Gain: 0.95,
-    f2Gain: 0.68,
-    f3Gain: 0.28,
-    nasalGain: 0.36,
-    nasalFreq: 520,
-    mouthOpenNorm: 0.16,
-    trillHz: 26.0,
-    trillPitchDepth: 5,
-    trillAmpDepth: 0.08,
-    trillEndNorm: 0.26,
-    vibratoHz: 6.4,
-    vibratoDepth: 8.5,
-    breathGain: 0.11,
-  },
-
-  // Warm affectionate "m-ee-aa-ow" meow
+  // Warm affectionate house-cat "me-ow" ([m] nasal onset -> crisp jaw open -> breathy close)
   soft: {
-    durRange: [0.42, 0.56],
-    gain: 0.2,
+    durRange: [0.54, 0.66],
+    gain: 0.27,
     pitchPoints: [
-      [0.0, 355],
-      [0.24, 475],
-      [0.44, 545],
-      [0.78, 435],
-      [1.0, 365],
+      [0.0, 505],
+      [0.16, 575],
+      [0.38, 695],
+      [0.68, 605],
+      [0.9, 480],
+      [1.0, 445],
     ],
     f1Points: [
-      [0.0, 400],
-      [0.22, 560],
-      [0.54, 1020],
-      [0.82, 740],
+      [0.0, 560],
+      [0.15, 680],
+      [0.32, 1380],
+      [0.56, 1260],
+      [0.84, 620],
       [1.0, 540],
     ],
     f2Points: [
-      [0.0, 1200],
-      [0.22, 2180],
-      [0.54, 1720],
-      [0.82, 1240],
-      [1.0, 1000],
+      [0.0, 2750],
+      [0.22, 3920],
+      [0.46, 3380],
+      [0.8, 2450],
+      [1.0, 2220],
     ],
     f3Points: [
-      [0.0, 2500],
-      [0.24, 3250],
-      [0.56, 2980],
-      [1.0, 2520],
+      [0.0, 5300],
+      [0.32, 6400],
+      [0.8, 5050],
+      [1.0, 4750],
     ],
-    f1Q: 4.6,
-    f2Q: 6.2,
-    f3Q: 7.8,
-    f1Gain: 1.0,
-    f2Gain: 0.64,
-    f3Gain: 0.26,
-    nasalGain: 0.44,
-    nasalFreq: 470,
-    mouthOpenNorm: 0.18,
+    mouthPoints: [
+      [0.0, 0.05],
+      [0.15, 0.12],
+      [0.3, 1.0],
+      [0.68, 0.88],
+      [0.9, 0.22],
+      [1.0, 0.08],
+    ],
+    nasalPoints: [
+      [0.0, 0.96],
+      [0.16, 0.86],
+      [0.3, 0.1],
+      [0.84, 0.18],
+      [1.0, 0.44],
+    ],
+    envPoints: [
+      [0.0, 0.24],
+      [0.15, 0.62],
+      [0.38, 1.0],
+      [0.72, 0.78],
+      [0.92, 0.28],
+      [1.0, 0.03],
+    ],
+    b1: 185,
+    b2: 375,
+    b3: 660,
+    f4: 7300,
+    oq: 0.64,
+    softness: 0.21,
+    bodySineMix: 0.13,
+    lipDiff: 0.45,
+    tiltHz: 3100,
+    postLpHz: 6200,
+    breathiness: 0.21,
+    roughness: 0.13,
+    jitter: 0.013,
+    driftAmt: 0.018,
+    openBurstU: 0.2,
     trillHz: 26.5,
-    trillPitchDepth: 8,
-    trillAmpDepth: 0.12,
-    trillEndNorm: 0.24,
-    vibratoHz: 5.8,
-    vibratoDepth: 9,
-    breathGain: 0.1,
+    trillAmp: 0.0,
+    trillPitchFrac: 0.0,
+    trillEnd: 0.15,
   },
 
-  // Warm conversational greeting "mrr-ow?" (trill seamlessly opening into a soft meow)
-  greeting: {
-    durRange: [0.36, 0.46],
-    gain: 0.2,
+  // Classic cat activation trill "mrrrrp?" (velvety closed-mouth purr-roll rising like a question)
+  trill: {
+    durRange: [0.37, 0.46],
+    gain: 0.28,
     pitchPoints: [
-      [0.0, 315],
-      [0.36, 370],
-      [0.68, 565],
-      [0.9, 540],
-      [1.0, 505],
+      [0.0, 285],
+      [0.34, 335],
+      [0.76, 520],
+      [0.94, 575],
+      [1.0, 550],
     ],
     f1Points: [
-      [0.0, 410],
-      [0.38, 560],
-      [0.66, 920],
+      [0.0, 480],
+      [0.5, 600],
+      [0.82, 850],
+      [1.0, 660],
+    ],
+    f2Points: [
+      [0.0, 2150],
+      [0.55, 2850],
+      [0.85, 3120],
+      [1.0, 2650],
+    ],
+    f3Points: [
+      [0.0, 4500],
+      [0.65, 5200],
+      [1.0, 4800],
+    ],
+    mouthPoints: [
+      [0.0, 0.04],
+      [0.58, 0.09],
+      [0.84, 0.3],
+      [1.0, 0.12],
+    ],
+    nasalPoints: [
+      [0.0, 1.0],
+      [0.62, 0.96],
+      [0.85, 0.68],
+      [1.0, 0.8],
+    ],
+    envPoints: [
+      [0.0, 0.32],
+      [0.22, 0.84],
+      [0.74, 1.0],
+      [0.93, 0.5],
+      [1.0, 0.05],
+    ],
+    b1: 215,
+    b2: 430,
+    b3: 760,
+    f4: 7200,
+    oq: 0.68,
+    softness: 0.28,
+    bodySineMix: 0.16,
+    lipDiff: 0.38,
+    tiltHz: 2050,
+    postLpHz: 4300,
+    breathiness: 0.15,
+    roughness: 0.16,
+    jitter: 0.015,
+    driftAmt: 0.02,
+    openBurstU: -1,
+    trillHz: 26.0,
+    trillAmp: 0.72,
+    trillPitchFrac: 0.036,
+    trillEnd: 0.86,
+  },
+
+  // Sweet delicate "mew" (gentle high breathy house-cat mew)
+  mew: {
+    durRange: [0.35, 0.44],
+    gain: 0.25,
+    pitchPoints: [
+      [0.0, 645],
+      [0.32, 815],
+      [0.7, 720],
+      [1.0, 605],
+    ],
+    f1Points: [
+      [0.0, 600],
+      [0.25, 1300],
+      [0.54, 1140],
+      [0.86, 640],
+      [1.0, 560],
+    ],
+    f2Points: [
+      [0.0, 3150],
+      [0.26, 4050],
+      [0.66, 3050],
+      [1.0, 2500],
+    ],
+    f3Points: [
+      [0.0, 5600],
+      [0.32, 6500],
+      [1.0, 5150],
+    ],
+    mouthPoints: [
+      [0.0, 0.08],
+      [0.2, 0.86],
+      [0.52, 0.96],
+      [0.86, 0.24],
+      [1.0, 0.1],
+    ],
+    nasalPoints: [
+      [0.0, 0.86],
+      [0.22, 0.15],
+      [0.84, 0.24],
+      [1.0, 0.44],
+    ],
+    envPoints: [
+      [0.0, 0.22],
+      [0.2, 0.82],
+      [0.46, 1.0],
+      [0.8, 0.62],
+      [1.0, 0.04],
+    ],
+    b1: 195,
+    b2: 395,
+    b3: 700,
+    f4: 7400,
+    oq: 0.69,
+    softness: 0.25,
+    bodySineMix: 0.14,
+    lipDiff: 0.44,
+    tiltHz: 3000,
+    postLpHz: 6200,
+    breathiness: 0.24,
+    roughness: 0.09,
+    jitter: 0.012,
+    driftAmt: 0.016,
+    openBurstU: 0.16,
+    trillHz: 26.0,
+    trillAmp: 0.0,
+    trillPitchFrac: 0.0,
+    trillEnd: 0.1,
+  },
+
+  // Warm conversational greeting "mrr-ow?" (purr-roll blooming into a friendly open meow)
+  greeting: {
+    durRange: [0.5, 0.6],
+    gain: 0.27,
+    pitchPoints: [
+      [0.0, 345],
+      [0.28, 420],
+      [0.56, 655],
+      [0.82, 615],
+      [1.0, 540],
+    ],
+    f1Points: [
+      [0.0, 520],
+      [0.3, 660],
+      [0.52, 1340],
+      [0.8, 780],
       [1.0, 580],
     ],
     f2Points: [
-      [0.0, 1160],
-      [0.38, 1780],
-      [0.66, 1620],
-      [1.0, 1140],
+      [0.0, 2350],
+      [0.34, 3600],
+      [0.58, 3300],
+      [0.88, 2480],
+      [1.0, 2250],
     ],
     f3Points: [
-      [0.0, 2480],
-      [0.45, 2980],
-      [1.0, 2600],
+      [0.0, 4900],
+      [0.48, 6200],
+      [1.0, 4950],
     ],
-    f1Q: 4.7,
-    f2Q: 6.3,
-    f3Q: 7.6,
-    f1Gain: 1.0,
-    f2Gain: 0.62,
-    f3Gain: 0.25,
-    nasalGain: 0.56,
-    nasalFreq: 480,
-    mouthOpenNorm: 0.3,
-    trillHz: 28.0,
-    trillPitchDepth: 21,
-    trillAmpDepth: 0.3,
-    trillEndNorm: 0.46,
-    vibratoHz: 6.0,
-    vibratoDepth: 7.5,
-    breathGain: 0.095,
+    mouthPoints: [
+      [0.0, 0.05],
+      [0.3, 0.12],
+      [0.48, 0.98],
+      [0.82, 0.54],
+      [1.0, 0.14],
+    ],
+    nasalPoints: [
+      [0.0, 0.98],
+      [0.32, 0.88],
+      [0.48, 0.12],
+      [0.86, 0.26],
+      [1.0, 0.46],
+    ],
+    envPoints: [
+      [0.0, 0.28],
+      [0.3, 0.74],
+      [0.56, 1.0],
+      [0.84, 0.72],
+      [1.0, 0.04],
+    ],
+    b1: 190,
+    b2: 385,
+    b3: 680,
+    f4: 7300,
+    oq: 0.65,
+    softness: 0.23,
+    bodySineMix: 0.14,
+    lipDiff: 0.44,
+    tiltHz: 2800,
+    postLpHz: 5900,
+    breathiness: 0.19,
+    roughness: 0.14,
+    jitter: 0.013,
+    driftAmt: 0.018,
+    openBurstU: 0.38,
+    trillHz: 26.5,
+    trillAmp: 0.66,
+    trillPitchFrac: 0.032,
+    trillEnd: 0.46,
   },
 
   // Bright playful quick chirp ("prrt!")
   chirp: {
-    durRange: [0.18, 0.24],
-    gain: 0.19,
+    durRange: [0.22, 0.28],
+    gain: 0.26,
     pitchPoints: [
-      [0.0, 385],
-      [0.45, 560],
-      [0.84, 740],
-      [1.0, 675],
+      [0.0, 355],
+      [0.44, 520],
+      [0.82, 745],
+      [1.0, 725],
     ],
     f1Points: [
-      [0.0, 460],
-      [0.5, 680],
-      [1.0, 600],
+      [0.0, 520],
+      [0.46, 760],
+      [0.84, 980],
+      [1.0, 720],
     ],
     f2Points: [
-      [0.0, 1420],
-      [0.55, 2120],
-      [1.0, 1840],
-    ],
-    f3Points: [
-      [0.0, 2700],
-      [0.55, 3250],
+      [0.0, 2400],
+      [0.52, 3450],
       [1.0, 2950],
     ],
-    f1Q: 5.2,
-    f2Q: 6.6,
-    f3Q: 8.0,
-    f1Gain: 0.92,
-    f2Gain: 0.68,
-    f3Gain: 0.28,
-    nasalGain: 0.45,
-    nasalFreq: 540,
-    mouthOpenNorm: 0.22,
-    trillHz: 31.0,
-    trillPitchDepth: 26,
-    trillAmpDepth: 0.32,
-    trillEndNorm: 0.62,
-    vibratoHz: 6.8,
-    vibratoDepth: 6,
-    breathGain: 0.09,
+    f3Points: [
+      [0.0, 4900],
+      [0.55, 5900],
+      [1.0, 5300],
+    ],
+    mouthPoints: [
+      [0.0, 0.05],
+      [0.44, 0.16],
+      [0.78, 0.56],
+      [1.0, 0.2],
+    ],
+    nasalPoints: [
+      [0.0, 0.96],
+      [0.48, 0.78],
+      [0.82, 0.4],
+      [1.0, 0.56],
+    ],
+    envPoints: [
+      [0.0, 0.36],
+      [0.28, 0.9],
+      [0.72, 1.0],
+      [0.92, 0.52],
+      [1.0, 0.04],
+    ],
+    b1: 195,
+    b2: 390,
+    b3: 690,
+    f4: 7300,
+    oq: 0.66,
+    softness: 0.24,
+    bodySineMix: 0.15,
+    lipDiff: 0.42,
+    tiltHz: 2650,
+    postLpHz: 5600,
+    breathiness: 0.18,
+    roughness: 0.14,
+    jitter: 0.014,
+    driftAmt: 0.015,
+    openBurstU: 0.54,
+    trillHz: 29.0,
+    trillAmp: 0.68,
+    trillPitchFrac: 0.034,
+    trillEnd: 0.72,
   },
 
-  // Energetic playful 3 AM zoomies "mrrrrow!" chirp-meow
+  // Energetic playful 3 AM zoomies "mrrr-OW!" chirp-meow
   zoomies: {
-    durRange: [0.34, 0.44],
-    gain: 0.23,
+    durRange: [0.43, 0.53],
+    gain: 0.29,
     pitchPoints: [
-      [0.0, 395],
-      [0.3, 470],
-      [0.58, 770],
-      [0.84, 635],
-      [1.0, 520],
+      [0.0, 405],
+      [0.26, 515],
+      [0.52, 785],
+      [0.78, 675],
+      [1.0, 550],
     ],
     f1Points: [
-      [0.0, 440],
-      [0.32, 640],
-      [0.58, 1140],
-      [0.85, 760],
-      [1.0, 580],
+      [0.0, 540],
+      [0.26, 740],
+      [0.48, 1420],
+      [0.78, 820],
+      [1.0, 590],
     ],
     f2Points: [
-      [0.0, 1280],
-      [0.32, 2320],
-      [0.58, 1840],
-      [0.85, 1340],
-      [1.0, 1100],
+      [0.0, 2550],
+      [0.32, 3950],
+      [0.56, 3450],
+      [0.86, 2550],
+      [1.0, 2320],
     ],
     f3Points: [
-      [0.0, 2600],
-      [0.35, 3400],
-      [0.6, 3050],
-      [1.0, 2620],
+      [0.0, 5200],
+      [0.45, 6500],
+      [1.0, 5150],
     ],
-    f1Q: 4.5,
-    f2Q: 6.0,
-    f3Q: 7.4,
-    f1Gain: 1.0,
-    f2Gain: 0.72,
-    f3Gain: 0.3,
-    nasalGain: 0.5,
-    nasalFreq: 520,
-    mouthOpenNorm: 0.26,
-    trillHz: 31.5,
-    trillPitchDepth: 28,
-    trillAmpDepth: 0.34,
-    trillEndNorm: 0.44,
-    vibratoHz: 6.9,
-    vibratoDepth: 11,
-    breathGain: 0.12,
+    mouthPoints: [
+      [0.0, 0.06],
+      [0.24, 0.16],
+      [0.46, 1.0],
+      [0.8, 0.6],
+      [1.0, 0.16],
+    ],
+    nasalPoints: [
+      [0.0, 0.94],
+      [0.26, 0.8],
+      [0.44, 0.08],
+      [0.86, 0.2],
+      [1.0, 0.4],
+    ],
+    envPoints: [
+      [0.0, 0.34],
+      [0.26, 0.82],
+      [0.52, 1.0],
+      [0.82, 0.76],
+      [1.0, 0.04],
+    ],
+    b1: 180,
+    b2: 370,
+    b3: 650,
+    f4: 7400,
+    oq: 0.62,
+    softness: 0.19,
+    bodySineMix: 0.11,
+    lipDiff: 0.46,
+    tiltHz: 3250,
+    postLpHz: 6500,
+    breathiness: 0.21,
+    roughness: 0.15,
+    jitter: 0.014,
+    driftAmt: 0.018,
+    openBurstU: 0.3,
+    trillHz: 29.0,
+    trillAmp: 0.62,
+    trillPitchFrac: 0.032,
+    trillEnd: 0.44,
   },
 };
 
-const HAPPY_TRILL_POOL = ['trill', 'trill', 'mew', 'greeting', 'soft', 'chirp'];
+const HAPPY_TRILL_POOL = ['soft', 'greeting', 'trill', 'mew', 'soft', 'trill', 'chirp'];
 
 export class CatAudioEngine {
   constructor() {
@@ -1090,23 +1296,324 @@ export class CatAudioEngine {
     this._cleanupOnEnd(longestOsc, nodes);
   }
 
-  _scheduleCurve(param, points, now, dur, scale = 1, minVal = EPS) {
-    if (!param || !Array.isArray(points) || points.length === 0) return;
+  /**
+   * Sample-accurate 8 cm domestic-cat vocal-tract synthesizer:
+   * Smooth C1 feline glottal flow source (with organic multi-timescale jitter, shimmer,
+   * onset/tail vocal-fold creak, and pulsatile purr-trill roll) -> 4-stage cascaded feline
+   * formant resonators (F1..F4) + nasal antiresonance + F0-tracking closed-mouth [m] path +
+   * formant-shaped breath aspiration + subtle cozy room early reflections.
+   */
+  _synthesizeVocalBuffer(preset, dur, pitchScale, formantScale, sr) {
+    const tailDur = 0.085;
+    const totalSamples = Math.max(64, Math.floor((dur + tailDur) * sr));
+    const buffer = this.ctx.createBuffer(1, totalSamples, sr);
+    const out = buffer.getChannelData(0);
 
-    const firstVal = clamp(points[0][1] * scale, minVal, 18000);
-    this._safeSetValue(param, firstVal, now);
+    // Fast xorshift32 PRNG for organic sample-rate jitter, shimmer, and breath noise
+    let rngState = (Math.floor(Math.random() * 0x7fffffff) | 1) >>> 0;
+    const nextRand = () => {
+      rngState ^= rngState << 13;
+      rngState ^= rngState >>> 17;
+      rngState ^= rngState << 5;
+      return (rngState >>> 0) * 4.656612873077393e-10 - 1;
+    };
 
-    let prevTime = now;
-    for (let i = 1; i < points.length; i++) {
-      const targetTime = Math.max(prevTime + 0.005, now + points[i][0] * dur);
-      const val = clamp(points[i][1] * scale, minVal, 18000);
-      this._safeExpRamp(param, val, targetTime);
-      prevTime = targetTime;
+    // 4-stage cascaded formant resonators + 2 breath-formant resonators
+    const cF1 = [1, 0, 0];
+    const cF2 = [1, 0, 0];
+    const cF3 = [1, 0, 0];
+    const cF4 = [1, 0, 0];
+    const cBr1 = [1, 0, 0];
+    const cBr2 = [1, 0, 0];
+    let f1y1 = 0;
+    let f1y2 = 0;
+    let f2y1 = 0;
+    let f2y2 = 0;
+    let f3y1 = 0;
+    let f3y2 = 0;
+    let f4y1 = 0;
+    let f4y2 = 0;
+    let br1y1 = 0;
+    let br1y2 = 0;
+    let br2y1 = 0;
+    let br2y2 = 0;
+
+    // Nasal coupling anti-resonance (subtle notch during closed/semi-closed velum)
+    const nzF = Math.min(sr * 0.44, 1950 * formantScale);
+    const nzR = Math.exp((-Math.PI * 520) / sr);
+    const nzC = -(nzR * nzR);
+    const nzB1 = 2 * nzR * Math.cos((2 * Math.PI * nzF) / sr);
+    const nzInvNorm = 1 / Math.max(0.08, 1 - nzB1 - nzC);
+    let nzx1 = 0;
+    let nzx2 = 0;
+
+    calcResonatorCoeffs((preset.f4 || 7300) * formantScale, 1150, sr, cF4);
+    calcResonatorCoeffs(2500 * formantScale, 1100, sr, cBr2);
+
+    let nlp1 = 0;
+    let nlp2 = 0;
+    let clp = 0;
+    let tlp = 0;
+    let plp = 0;
+    let aNlp1 = 0.2;
+    let aNlp2 = 0.2;
+    let aClp = 0.2;
+    let aTlp = 0.2;
+    const aPlp = calcOnePoleAlpha(preset.postLpHz || 6200, sr);
+
+    let glottalPhase = (nextRand() + 1) * 0.5;
+    let subPhase = (nextRand() + 1) * 0.5;
+    let trillPhase = (nextRand() + 1) * Math.PI;
+
+    let slowDrift = 0;
+    let midJitter = 0;
+    let fastJitter = 0;
+    let shimmer = 0;
+    let pink0 = 0;
+    let pink1 = 0;
+    let pink2 = 0;
+    let prevOral = 0;
+    let dcX = 0;
+    let dcY = 0;
+
+    const srRatio = 44100 / sr;
+    const kSlow = Math.pow(0.9993, srRatio);
+    const kMid = Math.pow(0.994, srRatio);
+    const kFast = Math.pow(0.92, srRatio);
+    const kShim = Math.pow(0.95, srRatio);
+
+    const baseTiltCutoff = preset.tiltHz || 2900;
+    const bodySineMix = preset.bodySineMix ?? 0.14;
+    const lipDiff = preset.lipDiff ?? 0.44;
+    const openU = preset.openBurstU ?? -1;
+    const baseOq = preset.oq || 0.65;
+    const baseSoft = preset.softness || 0.21;
+    const baseBreath = preset.breathiness || 0.18;
+    const baseRough = preset.roughness || 0.1;
+    const baseJitter = preset.jitter || 0.013;
+    const baseDrift = preset.driftAmt || 0.018;
+    const trillAmp = preset.trillAmp || 0;
+    const trillEnd = preset.trillEnd || 0.15;
+    const trillHzBase = (preset.trillHz || 26.5) + randRange(-1.4, 1.4);
+    const trillPitchFrac = preset.trillPitchFrac || 0.03;
+
+    const fadeIn = Math.min(0.02, dur * 0.075);
+    const fadeOut = Math.min(0.036, dur * 0.13);
+    const invSr = 1 / sr;
+    const twoPi = Math.PI * 2;
+
+    let baseF0 = preset.pitchPoints[0][1] * pitchScale;
+    let env = 0;
+    let mouthOpen = 0.1;
+    let nasalMix = 0.9;
+    let trillEnv = 0;
+    let edge = 1;
+
+    // Temporary dry buffer before cozy early reflections
+    const dry = new Float32Array(totalSamples);
+
+    for (let n = 0; n < totalSamples; n++) {
+      const t = n * invSr;
+      const active = t < dur;
+      const u = active ? t / dur : 1;
+
+      // Update vocal-tract filter parameters at control rate (every 32 samples ~ 1 ms)
+      if ((n & 31) === 0) {
+        baseF0 = evalSmoothCurve(preset.pitchPoints, u) * pitchScale;
+        mouthOpen = evalSmoothCurve(preset.mouthPoints, u);
+        nasalMix = evalSmoothCurve(preset.nasalPoints, u);
+        edge = (u < 0.15 ? 1 - u / 0.15 : 0) + (u > 0.68 ? (u - 0.68) / 0.32 : 0);
+
+        if (active) {
+          env = evalSmoothCurve(preset.envPoints, u);
+          if (t < fadeIn) env *= 0.5 * (1 - Math.cos((Math.PI * t) / fadeIn));
+          if (dur - t < fadeOut) env *= 0.5 * (1 - Math.cos((Math.PI * (dur - t)) / fadeOut));
+        } else {
+          env = 0;
+        }
+
+        if (trillAmp > 0.01 && u < trillEnd) {
+          const tf = u / trillEnd;
+          const rise = tf * 5.5 < 1 ? tf * 5.5 : 1;
+          trillEnv = rise * (1 - tf * tf);
+        } else {
+          trillEnv = 0;
+        }
+
+        const f1 = evalSmoothCurve(preset.f1Points, u) * formantScale;
+        const f2 = evalSmoothCurve(preset.f2Points, u) * formantScale;
+        const f3 = evalSmoothCurve(preset.f3Points, u) * formantScale;
+        calcResonatorCoeffs(f1, preset.b1 || 195, sr, cF1);
+        calcResonatorCoeffs(f2, preset.b2 || 390, sr, cF2);
+        calcResonatorCoeffs(f3, preset.b3 || 680, sr, cF3);
+        calcResonatorCoeffs(Math.min(4700, f2 * 0.98), 880, sr, cBr1);
+
+        const nasalCut = Math.max(460, Math.min(1950, baseF0 * 1.72));
+        aNlp1 = calcOnePoleAlpha(nasalCut, sr);
+        aNlp2 = calcOnePoleAlpha(nasalCut * 1.15, sr);
+        aClp = calcOnePoleAlpha(Math.max(360, baseF0 * 1.25), sr);
+        aTlp = calcOnePoleAlpha(
+          baseTiltCutoff * (0.5 + 0.8 * env) * (0.72 + 0.35 * mouthOpen),
+          sr
+        );
+      }
+
+      slowDrift = kSlow * slowDrift + (1 - kSlow) * nextRand();
+      midJitter = kMid * midJitter + (1 - kMid) * nextRand();
+      fastJitter = kFast * fastJitter + (1 - kFast) * nextRand();
+      shimmer = kShim * shimmer + (1 - kShim) * nextRand();
+
+      const wn = nextRand();
+      pink0 = 0.997 * pink0 + 0.029 * wn;
+      pink1 = 0.985 * pink1 + 0.068 * wn;
+      pink2 = 0.95 * pink2 + 0.145 * wn;
+      const pink = (pink0 + pink1 + pink2 + 0.18 * wn) * 0.7;
+
+      let trillAmpMod = 1;
+      let trillPitchMod = 1;
+      let trillClosed = 0;
+      if (trillEnv > 0.002) {
+        const trillHz = trillHzBase * (1 + 0.045 * midJitter * 12);
+        trillPhase += twoPi * trillHz * invSr;
+        const rawTrill = Math.sin(trillPhase) + 0.3 * Math.sin(2 * trillPhase - 0.55);
+        trillClosed = rawTrill < 0 ? -rawTrill / 1.3 : 0;
+        const beat = Math.pow(trillClosed, 0.85);
+        trillAmpMod = 1 - trillEnv * trillAmp * beat;
+        trillPitchMod = 1 - trillEnv * trillPitchFrac * beat;
+      }
+
+      const organicPitch =
+        1 +
+        slowDrift * 1.9 * baseDrift +
+        midJitter * 0.85 * baseJitter +
+        fastJitter * baseJitter * 0.7;
+      const f0 = Math.max(120, baseF0 * trillPitchMod * organicPitch);
+
+      glottalPhase += f0 * invSr;
+      if (glottalPhase >= 1) glottalPhase -= 1;
+      subPhase += f0 * 0.5 * invSr;
+      if (subPhase >= 1) subPhase -= 1;
+
+      let voiced = 0;
+      let breathNoise = 0;
+      if (active) {
+        const oq = Math.min(0.84, Math.max(0.52, baseOq + 0.14 * (1 - env)));
+        const softness = Math.min(
+          0.52,
+          baseSoft + 0.17 * (1 - env) + 0.18 * trillEnv * trillClosed
+        );
+        let g = smoothFelineGlottal(glottalPhase, oq, softness);
+        g = (1 - bodySineMix) * g + bodySineMix * Math.sin(twoPi * glottalPhase);
+
+        const rough = baseRough * (0.25 + 1.15 * edge);
+        if (rough > 0.004) {
+          g *= 1 - rough * (0.5 + 0.5 * Math.sin(twoPi * subPhase));
+        }
+
+        tlp += aTlp * (g - tlp);
+        g = tlp;
+
+        const amp = env * trillAmpMod * (1 + 0.05 * shimmer);
+        voiced = g * amp;
+
+        const aspGate = glottalPhase < oq ? 1.0 : 0.32;
+        let lipPuff = 0;
+        if (openU > 0) {
+          const du = (u - openU) / 0.045;
+          if (du > -2.5 && du < 2.5) lipPuff = Math.exp(-du * du) * 0.55;
+        }
+        const tailBreath = u > 0.64 ? ((u - 0.64) / 0.36) * (1 - u * 0.65) * 0.7 : 0;
+        breathNoise = pink * baseBreath * (amp * aspGate + lipPuff * 0.35 + tailBreath * 0.3);
+      }
+
+      // Cascade F1 -> F2 -> F3 -> F4 (exact physical vocal-tract formant coupling)
+      const xIn = voiced + breathNoise * 0.55;
+      const y1 = cF1[0] * xIn + cF1[1] * f1y1 + cF1[2] * f1y2;
+      f1y2 = f1y1;
+      f1y1 = y1;
+      const y2 = cF2[0] * y1 + cF2[1] * f2y1 + cF2[2] * f2y2;
+      f2y2 = f2y1;
+      f2y1 = y2;
+      const y3 = cF3[0] * y2 + cF3[1] * f3y1 + cF3[2] * f3y2;
+      f3y2 = f3y1;
+      f3y1 = y3;
+      let oral = cF4[0] * y3 + cF4[1] * f4y1 + cF4[2] * f4y2;
+      f4y2 = f4y1;
+      f4y1 = oral;
+
+      if (nasalMix > 0.28) {
+        let notched = (oral - nzB1 * nzx1 - nzC * nzx2) * nzInvNorm;
+        nzx2 = nzx1;
+        nzx1 = oral;
+        if (notched > 4) notched = 4;
+        else if (notched < -4) notched = -4;
+        const blend = Math.min(0.42, (nasalMix - 0.28) * 0.55);
+        oral = oral * (1 - blend) + notched * blend;
+      } else {
+        nzx2 = nzx1;
+        nzx1 = oral;
+      }
+
+      const oralRad = (oral - lipDiff * prevOral) * mouthOpen;
+      prevOral = oral;
+
+      // Closed-mouth nasal [m] murmur tracking 1.72 * F0 + chest warmth
+      nlp1 += aNlp1 * (voiced - nlp1);
+      nlp2 += aNlp2 * (nlp1 - nlp2);
+      clp += aClp * (voiced - clp);
+      const nasalPath = (nlp2 * 1.9 + clp * 0.38) * nasalMix;
+
+      // Formant-shaped feline breath air
+      const a1 = cBr1[0] * breathNoise + cBr1[1] * br1y1 + cBr1[2] * br1y2;
+      br1y2 = br1y1;
+      br1y1 = a1;
+      const a2 = cBr2[0] * breathNoise + cBr2[1] * br2y1 + cBr2[2] * br2y2;
+      br2y2 = br2y1;
+      br2y1 = a2;
+      const breathPath = (a1 * 0.68 + a2 * 0.32) * (0.35 + 0.65 * mouthOpen);
+
+      let y = oralRad * 1.18 + nasalPath + breathPath * 1.05;
+      plp += aPlp * (y - plp);
+      y = Math.tanh(plp * 1.15) / 1.15;
+
+      const dc = y - dcX + 0.996 * dcY;
+      dcX = y;
+      dcY = dc;
+      dry[n] = Number.isFinite(dc) ? dc : 0;
     }
+
+    // Subtle cozy living-room early reflections + peak normalization
+    const d0 = Math.floor(0.0052 * sr);
+    const d1 = Math.floor(0.0114 * sr);
+    const d2 = Math.floor(0.0193 * sr);
+    const d3 = Math.floor(0.0308 * sr);
+    let roomLp = 0;
+    let peak = 0;
+    for (let i = 0; i < totalSamples; i++) {
+      let wet = 0;
+      if (i >= d0) wet += dry[i - d0] * 0.095;
+      if (i >= d1) wet += dry[i - d1] * 0.058;
+      if (i >= d2) wet += dry[i - d2] * 0.032;
+      if (i >= d3) wet += dry[i - d3] * 0.016;
+      roomLp = 0.72 * roomLp + 0.28 * wet;
+      const v = dry[i] + roomLp;
+      out[i] = v;
+      const av = v < 0 ? -v : v;
+      if (av > peak) peak = av;
+    }
+
+    if (peak > 1e-4) {
+      const norm = 0.86 / peak;
+      for (let i = 0; i < totalSamples; i++) {
+        out[i] *= norm;
+      }
+    }
+
+    return buffer;
   }
 
   /**
-   * Formant-synthesized feline vocalization ("m-ee-aa-ow", "mrrp?", "mew", "mrrrrow!").
+   * Physically modeled feline vocalization ("me-ow", "mrrrrp?", "mew", "mrr-ow?", "mrrr-OW!").
    * Styles: 'soft' | 'mew' | 'trill' | 'greeting' | 'chirp' | 'zoomies'
    */
   playMeow(style = 'soft', options = {}) {
@@ -1121,194 +1628,25 @@ export class CatAudioEngine {
     const durScale = clamp(options.durScale || randRange(0.92, 1.09), 0.65, 1.45);
     const volumeScale = clamp(options.volumeScale || 1.0, 0.1, 1.5);
 
-    const dur = clamp(randRange(preset.durRange[0], preset.durRange[1]) * durScale, 0.12, 0.9);
-    const peakGain = clamp(preset.gain * volumeScale, 0.01, 0.45);
-    const stopAt = now + dur + 0.04;
+    const dur = clamp(randRange(preset.durRange[0], preset.durRange[1]) * durScale, 0.14, 0.95);
+    const peakGain = clamp(preset.gain * volumeScale, 0.01, 0.55);
 
-    const nodes = [];
+    // 32 kHz synthesis gives full crispness up to 16 kHz Nyquist while rendering in ~3-7 ms
+    const ctxSr = clamp(this.ctx.sampleRate || 44100, 16000, 96000);
+    const synthSr = Math.min(ctxSr, 32000);
+    const vocalBuffer = this._synthesizeVocalBuffer(preset, dur, pitchScale, formantScale, synthSr);
 
-    // Voice output envelope + gentle warmth rolloff
-    const postLowpass = this.ctx.createBiquadFilter();
-    postLowpass.type = 'lowpass';
-    postLowpass.frequency.value = 3900;
-    postLowpass.Q.value = 0.7;
-    postLowpass.connect(this._outputBus);
+    const src = this.ctx.createBufferSource();
+    src.buffer = vocalBuffer;
 
     const voiceGain = this.ctx.createGain();
-    const attackTime = Math.min(dur * 0.18, 0.042);
-    const sustainTime = Math.max(attackTime + 0.02, dur * 0.72);
-    this._safeSetValue(voiceGain.gain, EPS, now);
-    this._safeExpRamp(voiceGain.gain, peakGain, now + attackTime);
-    this._safeExpRamp(voiceGain.gain, Math.max(EPS, peakGain * 0.82), now + sustainTime);
-    this._safeExpRamp(voiceGain.gain, EPS, now + dur);
-    voiceGain.connect(postLowpass);
-    nodes.push(postLowpass, voiceGain);
+    voiceGain.gain.value = peakGain;
 
-    // Source sum -> rolled-R amplitude modulation node
-    const sourceBus = this.ctx.createGain();
-    sourceBus.gain.value = 1.0;
+    src.connect(voiceGain);
+    voiceGain.connect(this._outputBus);
+    src.start(now);
 
-    const trillModNode = this.ctx.createGain();
-    const hasTrill = preset.trillAmpDepth > 0.01 || preset.trillPitchDepth > 0.5;
-    const baseTrillGain = hasTrill ? clamp(1.0 - preset.trillAmpDepth * 0.45, 0.5, 1.0) : 1.0;
-    this._safeSetValue(trillModNode.gain, baseTrillGain, now);
-    if (hasTrill) {
-      const trillEnd = now + Math.max(0.03, dur * preset.trillEndNorm);
-      this._safeLinearRamp(trillModNode.gain, 1.0, trillEnd);
-    }
-    sourceBus.connect(trillModNode);
-    nodes.push(sourceBus, trillModNode);
-
-    // 1. Glottal harmonic oscillator (rich feline vocal folds)
-    const glottalOsc = this.ctx.createOscillator();
-    if (this._vocalWave && typeof glottalOsc.setPeriodicWave === 'function') {
-      glottalOsc.setPeriodicWave(this._vocalWave);
-    } else {
-      glottalOsc.type = 'sawtooth';
-    }
-    this._scheduleCurve(glottalOsc.frequency, preset.pitchPoints, now, dur, pitchScale, 120);
-
-    const glottalGain = this.ctx.createGain();
-    glottalGain.gain.value = 0.72;
-    glottalOsc.connect(glottalGain);
-    glottalGain.connect(sourceBus);
-    nodes.push(glottalOsc, glottalGain);
-
-    // 2. Warm fundamental body oscillator
-    const bodyOsc = this.ctx.createOscillator();
-    bodyOsc.type = 'sine';
-    this._scheduleCurve(bodyOsc.frequency, preset.pitchPoints, now, dur, pitchScale, 120);
-    const bodyGain = this.ctx.createGain();
-    bodyGain.gain.value = 0.22;
-    bodyOsc.connect(bodyGain);
-    bodyGain.connect(sourceBus);
-    nodes.push(bodyOsc, bodyGain);
-
-    // 3. Organic micro-vibrato LFO (natural feline pitch liveliness)
-    const vibOsc = this.ctx.createOscillator();
-    vibOsc.type = 'sine';
-    vibOsc.frequency.value = clamp(preset.vibratoHz + randRange(-0.7, 0.7), 3.5, 10);
-    const vibGain = this.ctx.createGain();
-    vibGain.gain.value = clamp(preset.vibratoDepth * pitchScale, 0, 24);
-    vibOsc.connect(vibGain);
-    vibGain.connect(glottalOsc.frequency);
-    vibGain.connect(bodyOsc.frequency);
-    nodes.push(vibOsc, vibGain);
-
-    // 4. Enveloped rolled-"rrr" laryngeal trill LFO (fades smoothly as mouth opens)
-    let trillOsc = null;
-    if (hasTrill) {
-      const trillEnd = now + Math.max(0.03, dur * preset.trillEndNorm);
-      trillOsc = this.ctx.createOscillator();
-      trillOsc.type = 'sine';
-      trillOsc.frequency.value = clamp(preset.trillHz + randRange(-2.0, 2.0), 22, 36);
-
-      if (preset.trillPitchDepth > 0.5) {
-        const trillPitchGain = this.ctx.createGain();
-        this._safeSetValue(trillPitchGain.gain, preset.trillPitchDepth * pitchScale, now);
-        this._safeExpRamp(trillPitchGain.gain, EPS, trillEnd);
-        trillOsc.connect(trillPitchGain);
-        trillPitchGain.connect(glottalOsc.frequency);
-        trillPitchGain.connect(bodyOsc.frequency);
-        nodes.push(trillPitchGain);
-      }
-
-      if (preset.trillAmpDepth > 0.01) {
-        const trillAmpGain = this.ctx.createGain();
-        this._safeSetValue(trillAmpGain.gain, preset.trillAmpDepth, now);
-        this._safeExpRamp(trillAmpGain.gain, EPS, trillEnd);
-        trillOsc.connect(trillAmpGain);
-        trillAmpGain.connect(trillModNode.gain);
-        nodes.push(trillAmpGain);
-      }
-
-      nodes.push(trillOsc);
-    }
-
-    // 5. Breathy aspiration air layer routed through the vocal tract formants
-    let airSrc = null;
-    if (this.pinkNoiseBuffer && preset.breathGain > 0.005) {
-      airSrc = this.ctx.createBufferSource();
-      airSrc.buffer = this.pinkNoiseBuffer;
-      airSrc.loop = true;
-
-      const airHp = this.ctx.createBiquadFilter();
-      airHp.type = 'highpass';
-      airHp.frequency.value = 680;
-
-      const airGain = this.ctx.createGain();
-      const breathPeak = clamp(preset.breathGain, EPS, 0.25);
-      this._safeSetValue(airGain.gain, EPS, now);
-      this._safeExpRamp(airGain.gain, breathPeak, now + Math.min(dur * 0.25, 0.06));
-      this._safeExpRamp(airGain.gain, EPS, now + dur);
-
-      airSrc.connect(airHp);
-      airHp.connect(airGain);
-      airGain.connect(sourceBus);
-      nodes.push(airSrc, airHp, airGain);
-    }
-
-    // 6. Soft closed-mouth nasal "m" onset murmur path
-    const nasalFilter = this.ctx.createBiquadFilter();
-    nasalFilter.type = 'lowpass';
-    nasalFilter.frequency.value = clamp(preset.nasalFreq * formantScale, 250, 900);
-    nasalFilter.Q.value = 1.4;
-
-    const nasalGain = this.ctx.createGain();
-    const mouthOpenTime = now + Math.max(0.025, dur * preset.mouthOpenNorm);
-    const nasalPeak = clamp(preset.nasalGain, EPS, 1.0);
-    this._safeSetValue(nasalGain.gain, nasalPeak, now);
-    this._safeExpRamp(nasalGain.gain, Math.max(EPS, nasalPeak * 0.24), Math.min(now + dur * 0.9, mouthOpenTime + dur * 0.28));
-
-    trillModNode.connect(nasalFilter);
-    nasalFilter.connect(nasalGain);
-    nasalGain.connect(voiceGain);
-    nodes.push(nasalFilter, nasalGain);
-
-    // 7. Parallel vocal-tract formant filter bank (F1, F2, F3) with mouth-opening contour
-    const mouthGain = this.ctx.createGain();
-    this._safeSetValue(mouthGain.gain, 0.28, now);
-    this._safeLinearRamp(mouthGain.gain, 1.05, mouthOpenTime);
-    this._safeLinearRamp(mouthGain.gain, 0.62, now + dur);
-    mouthGain.connect(voiceGain);
-    nodes.push(mouthGain);
-
-    const formantSpecs = [
-      { points: preset.f1Points, q: preset.f1Q, gain: preset.f1Gain },
-      { points: preset.f2Points, q: preset.f2Q, gain: preset.f2Gain },
-      { points: preset.f3Points, q: preset.f3Q, gain: preset.f3Gain },
-    ];
-
-    for (let i = 0; i < formantSpecs.length; i++) {
-      const spec = formantSpecs[i];
-      const bp = this.ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.Q.value = clamp(spec.q, 1.0, 14.0);
-      this._scheduleCurve(bp.frequency, spec.points, now, dur, formantScale, 180);
-
-      const fg = this.ctx.createGain();
-      fg.gain.value = clamp(spec.gain, 0.05, 1.5);
-
-      trillModNode.connect(bp);
-      bp.connect(fg);
-      fg.connect(mouthGain);
-      nodes.push(bp, fg);
-    }
-
-    // Start & schedule clean stop for all sound sources
-    glottalOsc.start(now);
-    bodyOsc.start(now);
-    vibOsc.start(now);
-    if (trillOsc) trillOsc.start(now);
-    if (airSrc) airSrc.start(now, randRange(0, 1.5));
-
-    glottalOsc.stop(stopAt);
-    bodyOsc.stop(stopAt);
-    vibOsc.stop(stopAt);
-    if (trillOsc) trillOsc.stop(stopAt);
-    if (airSrc) airSrc.stop(stopAt);
-
-    this._cleanupOnEnd(glottalOsc, nodes);
+    this._cleanupOnEnd(src, [src, voiceGain]);
   }
 
   /**
@@ -1320,24 +1658,23 @@ export class CatAudioEngine {
 
     if (kind === 'zoomies') {
       const options = ['zoomies', 'zoomies_chirp'];
-      let chosen =
-        Math.random() < 0.65 ? 'zoomies' : 'zoomies_chirp';
+      let chosen = Math.random() < 0.62 ? 'zoomies' : 'zoomies_chirp';
       if (chosen === this._lastZoomiesVariant && Math.random() < 0.75) {
         chosen = options.find((s) => s !== this._lastZoomiesVariant) || 'zoomies';
       }
       this._lastZoomiesVariant = chosen;
 
       if (chosen === 'zoomies_chirp') {
-        // Playful two-syllable excited chirrup ("prrt-mrow!")
+        // Playful two-syllable excited chirrup ("prrt-mrrr-OW!")
         this.playMeow('chirp', {
           durScale: 0.78,
-          pitchScale: randRange(1.02, 1.1),
+          pitchScale: randRange(1.01, 1.08),
           volumeScale: 0.82,
         });
         this.playMeow('zoomies', {
-          delay: 0.115,
-          durScale: 0.85,
-          pitchScale: randRange(1.0, 1.08),
+          delay: 0.175,
+          durScale: 0.86,
+          pitchScale: randRange(0.99, 1.07),
           volumeScale: 0.98,
         });
       } else {
