@@ -29,9 +29,11 @@ class RideTheCatApp {
     this.headingYaw = 0;
     this.prevHeadingYaw = 0;
 
-    // 3 AM Zoomies stamina [0..1]
+    // 3 AM Zoomies stamina [0..1] & petting boost state
     this.stamina = 1.0;
     this.staminaExhausted = false;
+    this.petBoostTimer = 0;
+    this.petBoostLevel = 0;
 
     // Rider 360° look-around offsets
     this.lookYaw = 0;
@@ -381,7 +383,11 @@ class RideTheCatApp {
     const prev = this.gait;
     this.gait = nextGait;
     document.body.dataset.gait = nextGait;
-    this.speedPillEl.textContent = GAIT_CONFIG[nextGait].label;
+    if (nextGait === 'loaf') {
+      this.petBoostTimer = 0;
+      this.petBoostLevel = 0;
+    }
+    this._refreshSpeedPill();
 
     for (const btn of this.gaitButtons) {
       btn.setAttribute('aria-pressed', String(btn.dataset.gait === nextGait));
@@ -395,6 +401,12 @@ class RideTheCatApp {
     }
   }
 
+  _refreshSpeedPill() {
+    const baseLabel = GAIT_CONFIG[this.gait].label;
+    const boosted = this.petBoostTimer > 0 && this.gait !== 'loaf';
+    this.speedPillEl.textContent = boosted ? `${baseLabel} ↑` : baseLabel;
+  }
+
   turnAround() {
     this.direction *= -1;
     this.audio.playTrill('happy');
@@ -404,7 +416,28 @@ class RideTheCatApp {
   petCat() {
     this.cat.triggerPet();
     this.audio.playTrill('happy');
-    this.showToast('Mrrp! Happy purring');
+
+    // Refresh stamina completely & clear zoomies exhaustion
+    this.stamina = 1.0;
+    this.staminaExhausted = false;
+    this.staminaRingEl.style.strokeDashoffset = '0.00';
+
+    // Wake from loaf so petting always gets the cat moving faster
+    if (this.gait === 'loaf') {
+      this.startIfNeeded();
+      this.setGait('prowl');
+    }
+
+    // Trigger/refresh speed boost (up to 2 stacks on rapid pets!)
+    this.petBoostLevel = this.petBoostTimer > 0 ? Math.min(2, this.petBoostLevel + 1) : 1;
+    this.petBoostTimer = 3.2;
+    this._refreshSpeedPill();
+
+    this.showToast(
+      this.petBoostLevel > 1
+        ? 'Mrrp!! Extra zoom boost & full stamina!'
+        : 'Mrrp! Speed boost & stamina refreshed!'
+    );
   }
 
   selectCoat(coatId) {
@@ -525,9 +558,21 @@ class RideTheCatApp {
     const circ = 97.39;
     this.staminaRingEl.style.strokeDashoffset = (circ * (1 - this.stamina)).toFixed(2);
 
+    // Decay petting speed boost smoothly
+    if (this.petBoostTimer > 0) {
+      this.petBoostTimer = Math.max(0, this.petBoostTimer - dt);
+      if (this.petBoostTimer === 0) {
+        this.petBoostLevel = 0;
+        this._refreshSpeedPill();
+      }
+    }
+    const boostCurve = this.petBoostTimer > 0 ? Math.min(1, this.petBoostTimer / 0.85) : 0;
+    const boostStrength = this.petBoostLevel > 1 ? 0.65 : 0.42;
+    const boostMultiplier = 1 + boostStrength * boostCurve;
+
     // Smooth acceleration along closed trail
-    const targetSpeed = GAIT_CONFIG[this.gait].speed;
-    this.currentSpeed = THREE.MathUtils.lerp(this.currentSpeed, targetSpeed, Math.min(1, dt * 4.2));
+    const targetSpeed = GAIT_CONFIG[this.gait].speed * boostMultiplier;
+    this.currentSpeed = THREE.MathUtils.lerp(this.currentSpeed, targetSpeed, Math.min(1, dt * 4.8));
     if (this.currentSpeed > 0.01) {
       const du = (this.currentSpeed * dt) / this.world.trailLength;
       this.u = (this.u + du * this.direction + 1) % 1;
@@ -545,6 +590,7 @@ class RideTheCatApp {
     const { stepTriggered } = this.cat.update(dt, {
       gait: this.gait,
       speed: this.currentSpeed,
+      speedScale: boostMultiplier,
       turnRate,
       time: elapsed,
     });
@@ -555,13 +601,13 @@ class RideTheCatApp {
     }
     this.audio.updatePurr({ gait: this.gait, petting: this.cat.petTimer > 0 });
 
-    // Smooth look-around camera & dynamic FOV kick during Zoomies
+    // Smooth look-around camera & dynamic FOV kick during Zoomies / pet boost
     this.lookYaw = THREE.MathUtils.lerp(this.lookYaw, this.targetLookYaw, Math.min(1, dt * 11));
     this.lookPitch = THREE.MathUtils.lerp(this.lookPitch, this.targetLookPitch, Math.min(1, dt * 11));
     this.camYawRig.rotation.y = Math.PI + this.lookYaw;
     this.camPitchRig.rotation.x = this.lookPitch;
 
-    const targetFov = GAIT_CONFIG[this.gait].fov;
+    const targetFov = GAIT_CONFIG[this.gait].fov + boostCurve * 4.5;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 4.5));
       this.camera.updateProjectionMatrix();

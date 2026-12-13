@@ -869,21 +869,21 @@ export class CatRig {
    * Animate breathing, ears, head look-ahead, legs, fluffy tail, and loaf posture.
    * Returns { stepTriggered, strideBob, strideRoll } for camera & audio sync.
    */
-  update(dt, { gait, speed, turnRate, time }) {
+  update(dt, { gait, speed, speedScale = 1.0, turnRate, time }) {
     const targetLoaf = gait === 'loaf' ? 1.0 : 0.0;
     this.loafBlend = THREE.MathUtils.lerp(this.loafBlend, targetLoaf, Math.min(1, dt * 4.5));
 
     const targetZoom = gait === 'zoomies' ? 1.0 : 0.0;
     this.zoomiesBlend = THREE.MathUtils.lerp(this.zoomiesBlend, targetZoom, Math.min(1, dt * 5.0));
 
-    // Stride cadence depends on gait
+    // Stride cadence depends on gait and scales up smoothly when pet-boosted
     const cadenceMap = {
       loaf: 0,
       prowl: 4.8,
       trot: 8.6,
       zoomies: 15.2,
     };
-    const cadence = cadenceMap[gait] || 0;
+    const cadence = (cadenceMap[gait] || 0) * speedScale;
     const prevCycle = Math.floor((this.gaitTime / Math.PI) * 2);
     this.gaitTime += dt * cadence;
     const nextCycle = Math.floor((this.gaitTime / Math.PI) * 2);
