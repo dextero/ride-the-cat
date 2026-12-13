@@ -68,7 +68,7 @@ class RideTheCatApp {
 
   _scheduleNextFrame() {
     if (this.isSoftwareGpu) {
-      setTimeout(() => requestAnimationFrame(this._animate), 42);
+      setTimeout(() => requestAnimationFrame(this._animate), 160);
     } else {
       requestAnimationFrame(this._animate);
     }
@@ -86,7 +86,7 @@ class RideTheCatApp {
     const gpuStr = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
     this.isSoftwareGpu = /swiftshader|llvmpipe|software|mesa offscreen|subzero/i.test(gpuStr);
 
-    this.renderer.setPixelRatio(this.isSoftwareGpu ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(this.isSoftwareGpu ? 0.75 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = !this.isSoftwareGpu;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -570,8 +570,9 @@ class RideTheCatApp {
     // Animate curtains, plant leaves, cat-tree toy, sunbeam dust motes
     this.world.update(elapsed);
 
+    const t0 = performance.now();
     this.renderer.render(this.scene, this.camera);
-    this._scheduleNextFrame();
+    this._scheduleNextFrame(performance.now() - t0);
   }
 }
 

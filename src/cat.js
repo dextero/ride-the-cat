@@ -154,40 +154,63 @@ function createUnifiedTorsoGeometry() {
 }
 
 /**
- * Smooth flared feline neck bridge that tucks organically into the plush shoulders and skull.
+ * Solid closed plush feline neck capsule bridging seamlessly from deep inside the torso
+ * shoulders up into the center of the skull (zero open edges or gaps from any look angle!).
  */
 function createNeckGeometry() {
-  const uSegs = 22;
-  const vSegs = 12;
+  const uSegs = 26;
+  const vSegs = 20;
+
+  // Spine path in neckPivot local space (neckPivot sits at (0, 0.72, 0.56) in body space):
+  // v = 0 starts deep inside the torso shoulders (0, -0.18, -0.22),
+  // curves through the shoulder/neck bridge (0, 0.04, 0.04),
+  // and ends closed inside the center of the head (0, 0.28, 0.28).
+  const p0 = new THREE.Vector3(0, -0.18, -0.22);
+  const p1 = new THREE.Vector3(0, 0.06, 0.05);
+  const p2 = new THREE.Vector3(0, 0.28, 0.28);
+
+  const evalSpine = (t) => {
+    const it = 1 - t;
+    const x = 0;
+    const y = it * it * p0.y + 2 * it * t * p1.y + t * t * p2.y;
+    const z = it * it * p0.z + 2 * it * t * p1.z + t * t * p2.z;
+    // Derivative tangent along spine
+    const dy = 2 * it * (p1.y - p0.y) + 2 * t * (p2.y - p1.y);
+    const dz = 2 * it * (p1.z - p0.z) + 2 * t * (p2.z - p1.z);
+    const len = Math.hypot(dy, dz) || 1;
+    return { x, y, z, ty: dy / len, tz: dz / len };
+  };
 
   const geo = buildParametricFurGeometry(uSegs, vSegs, (u, v) => {
     const theta = -Math.PI * 0.5 + u * Math.PI * 2;
     const cosT = Math.cos(theta);
     const sinT = Math.sin(theta);
 
-    // v = 0 at plush shoulder collar base, v = 1 inside cranium base
-    const baseFlare = Math.pow(1.0 - v, 1.8) * 0.12;
-    const rx = 0.255 + baseFlare;
-    const ry = 0.245 + baseFlare * 0.9;
+    const sp = evalSpine(v);
+    // Smooth closed rounded end caps at both v=0 (inside torso) and v=1 (inside head)
+    const endCap = Math.pow(Math.max(0.0002, Math.sin(v * Math.PI)), 0.36);
 
-    const cy = -0.05 + v * 0.30;
-    const cz = -0.02 + v * 0.32;
+    // Fuller plush shoulder ruff near torso (v ~ 0.25), sleek velvety neck under skull (v ~ 0.75)
+    const rx = (0.315 - v * 0.055) * endCap;
+    const ry = (0.315 - v * 0.065) * endCap;
 
-    const x = cosT * rx;
-    const y = cy + sinT * ry;
-    const z = cz + sinT * -0.07;
+    // Cross-section basis perpendicular to spine tangent (0, ty, tz):
+    // Right = (1, 0, 0), Up = (0, tz, -ty) so Right × Up = (0, ty, tz) = Forward!
+    const x = sp.x + cosT * rx;
+    const y = sp.y + sinT * ry * sp.tz;
+    const z = sp.z - sinT * ry * sp.ty;
 
     // Fur sweeps down & back from head onto shoulders
-    const fx = cosT * 0.28;
-    const fy = -0.58;
-    const fz = -0.76;
+    const fx = cosT * 0.26;
+    const fy = -0.52;
+    const fz = -0.81;
     const fl = Math.hypot(fx, fy, fz) || 1;
 
     return {
       pos: [x, y, z],
-      catPos: [x, y + 0.78, z + 0.62],
+      catPos: [x, y + 0.72, z + 0.56],
       flow: [fx / fl, fy / fl, fz / fl],
-      furLen: 1.18 - v * 0.22,
+      furLen: 1.12 - v * 0.18,
     };
   });
 
@@ -197,8 +220,7 @@ function createNeckGeometry() {
 
 /**
  * Sculpted feline head + puffy cheeks + soft muzzle in ONE continuous high-res mesh!
- * Poles are oriented along the Z-axis (back of skull -Z & nose tip +Z) so the crown,
- * forehead, and back of the head seen by the rider have ZERO UV pole pinching!
+ * Poles are tilted into the hidden neck socket so the crown and back of head have ZERO pole pinch!
  */
 function createHeadGeometry() {
   const uSegs = 32;
@@ -210,17 +232,14 @@ function createHeadGeometry() {
   const sinTilt = Math.sin(tilt);
 
   const geo = buildParametricFurGeometry(uSegs, vSegs, (u, v) => {
-    // v = 0 (hidden inside lower neck socket) -> v = 1 (upper forehead/nose)
     const phi = v * Math.PI;
     const sinP = Math.sin(phi);
     const cosP = Math.cos(phi);
 
-    // u = 0/1 placed along bottom chin (-PI/2)
     const theta = -Math.PI * 0.5 + u * Math.PI * 2;
     const cosT = Math.cos(theta);
     const sinT = Math.sin(theta);
 
-    // Raw unit sphere tilted so the entire crown & back of head have straight flow lines!
     const sx = sinP * cosT;
     const syRaw = sinP * sinT;
     const szRaw = -cosP;
@@ -262,7 +281,7 @@ function createHeadGeometry() {
 
     return {
       pos: [x, y, z],
-      catPos: [x, y + 1.03, z + 0.95],
+      catPos: [x, y + 1.0, z + 0.84],
       flow: [fx / fl, fy / fl, fz / fl],
       furLen,
     };
@@ -273,20 +292,20 @@ function createHeadGeometry() {
 }
 
 /**
- * Sculpted, softly rounded feline outer ear shell whose base blends cleanly into the skull.
+ * Sculpted, softly rounded feline outer ear shell whose closed base blends cleanly into the skull.
  */
 function createEarOuterGeometry(side) {
   const uSegs = 16;
-  const vSegs = 12;
+  const vSegs = 14;
 
   const geo = buildParametricFurGeometry(uSegs, vSegs, (u, v) => {
     const theta = u * Math.PI * 2;
     const cosT = Math.cos(theta);
     const sinT = Math.sin(theta);
 
-    // Taper smoothly from skull-nested base to softly rounded feline tip
-    const baseTuck = v < 0.18 ? 0.88 + (v / 0.18) * 0.12 : 1.0;
-    const tipCurve = Math.pow(Math.max(0.002, 1.0 - Math.pow(v, 1.55)), 0.58) * baseTuck;
+    // Close smoothly at v=0 inside skull and round smoothly at v=1 ear apex
+    const baseClose = v < 0.12 ? Math.pow(Math.max(0.0005, v / 0.12), 0.45) : 1.0;
+    const tipCurve = Math.pow(Math.max(0.002, 1.0 - Math.pow(v, 1.55)), 0.58) * baseClose;
     const halfWidth = 0.122 * tipCurve;
     const depth = 0.066 * tipCurve;
 
@@ -308,7 +327,7 @@ function createEarOuterGeometry(side) {
 
     return {
       pos: [x, y, z],
-      catPos: [side * 0.16 + x, 1.20 + y, 0.96 + z],
+      catPos: [side * 0.156 + x, 1.165 + y, 0.85 + z],
       flow: [fx / fl, fy / fl, fz / fl],
       furLen,
     };
@@ -486,7 +505,7 @@ export class CatRig {
     this.quality = quality;
     this.shellSpec =
       quality === 'software'
-        ? { torso: 7, neck: 5, head: 7, ear: 5, tail: 6, leg: 0 }
+        ? { torso: 5, neck: 4, head: 5, ear: 4, tail: 5, leg: 0 }
         : { torso: 14, neck: 10, head: 14, ear: 10, tail: 12, leg: 4 };
 
     this.coatId = initialCoatId;
@@ -557,24 +576,24 @@ export class CatRig {
 
   _buildHead() {
     this.neckPivot = new THREE.Group();
-    this.neckPivot.position.set(0, 0.76, 0.62);
+    this.neckPivot.position.set(0, 0.72, 0.56);
     this.bodyGroup.add(this.neckPivot);
 
-    // Plush furry neck bridge blending smoothly into the shoulder ruff
+    // Solid closed plush furry neck capsule bridging shoulders smoothly into the skull
     const neckGeo = createNeckGeometry();
     this.neck = createShellFurObject(neckGeo, this.furUniforms, {
       shells: this.shellSpec.neck,
-      furHeight: 0.034,
+      furHeight: 0.036,
       combStrength: 0.85,
-      tileU: 3.5,
-      tileV: 1.8,
+      tileU: 4.0,
+      tileV: 2.6,
       renderOrder: 11,
       castShadow: true,
     });
     this.neckPivot.add(this.neck);
 
     this.headGroup = new THREE.Group();
-    this.headGroup.position.set(0, 0.27, 0.33);
+    this.headGroup.position.set(0, 0.28, 0.28);
     this.neckPivot.add(this.headGroup);
 
     // Sculpted feline skull + puffy cheeks + soft muzzle with dense velvety shell fur
@@ -624,26 +643,26 @@ export class CatRig {
       }
     }
 
-    // Subtle cozy red-terracotta collar with brass bell on a proper swinging pivot
-    const collarGeo = new THREE.TorusGeometry(0.285, 0.02, 12, 36);
-    collarGeo.rotateX(Math.PI * 0.44);
+    // Snug cozy red-terracotta collar perpendicular to neck spine, nestled into the fur
+    const collarGeo = new THREE.TorusGeometry(0.282, 0.022, 12, 36);
+    collarGeo.rotateX(-Math.PI * 0.25);
     const collarMat = new THREE.MeshStandardMaterial({ color: 0xb54836, roughness: 0.7 });
     const collar = new THREE.Mesh(collarGeo, collarMat);
-    collar.position.set(0, 0.06, 0.14);
+    collar.position.set(0, 0.08, 0.07);
     this.neckPivot.add(collar);
 
     this.bellPivot = new THREE.Group();
-    this.bellPivot.position.set(0, -0.09, 0.37);
+    this.bellPivot.position.set(0, -0.12, 0.27);
     this.neckPivot.add(this.bellPivot);
 
-    const bellGeo = new THREE.SphereGeometry(0.042, 16, 12);
+    const bellGeo = new THREE.SphereGeometry(0.04, 16, 12);
     const bellMat = new THREE.MeshStandardMaterial({
       color: 0xe6be5a,
       roughness: 0.26,
       metalness: 0.82,
     });
     const bellMesh = new THREE.Mesh(bellGeo, bellMat);
-    bellMesh.position.set(0, -0.045, 0);
+    bellMesh.position.set(0, -0.042, 0);
     this.bellPivot.add(bellMesh);
   }
 

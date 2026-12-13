@@ -313,8 +313,8 @@ vec3 evaluateCoatColor(vec3 catPos, float strandRand, float tipFactor, int coatI
   float mottle = nHi.w;
   ribStripe *= smoothstep(0.12, 0.52, mottle + 0.25);
 
-  float dorsal = smoothstep(0.16, 0.02, abs(wp.x)) * smoothstep(-1.05, 0.82, p.z) * smoothstep(0.35, 0.78, p.y);
-  float onHead = smoothstep(0.68, 0.96, p.z);
+  float dorsal = smoothstep(0.16, 0.02, abs(wp.x)) * smoothstep(-1.05, 0.74, p.z) * smoothstep(0.35, 0.78, p.y);
+  float onHead = smoothstep(0.58, 0.86, p.z);
   float crownLines = smoothstep(0.18, 0.72, sin(abs(wp.x) * 32.0 - wp.z * 8.5 + warp.y * 2.0));
   float tailRings = smoothstep(0.06, 0.62, sin(p.z * 20.5 + warp.x * 1.5));
 
@@ -323,7 +323,7 @@ vec3 evaluateCoatColor(vec3 catPos, float strandRand, float tipFactor, int coatI
   tabby = mix(tabby, tailRings * 0.94, isTail);
 
   float bellyMask = smoothstep(0.48, 0.24, p.y) * smoothstep(0.26, 0.0, abs(p.x) - 0.14);
-  float chestBib = smoothstep(0.55, 0.95, p.z) * smoothstep(0.68, 0.34, p.y) * smoothstep(0.32, 0.08, abs(p.x));
+  float chestBib = smoothstep(0.50, 0.86, p.z) * smoothstep(0.68, 0.34, p.y) * smoothstep(0.32, 0.08, abs(p.x));
   float hairVar = strandRand - 0.5;
 
   if (coatId == 0) {
@@ -360,7 +360,7 @@ vec3 evaluateCoatColor(vec3 catPos, float strandRand, float tipFactor, int coatI
     // Tuxedo — sleek glossy black with soft-feathered white chest bib & mittens
     vec3 blackCol = mix(vec3(0.085, 0.088, 0.105), vec3(0.15, 0.15, 0.17), tipFactor * 0.38 + hairVar * 0.22);
     vec3 whiteCol = vec3(0.95, 0.94, 0.91) + hairVar * 0.04;
-    float bib = smoothstep(0.45, 0.85, p.z) * smoothstep(0.66, 0.36, p.y) * smoothstep(0.28, 0.12, abs(wp.x));
+    float bib = smoothstep(0.42, 0.78, p.z) * smoothstep(0.66, 0.36, p.y) * smoothstep(0.28, 0.12, abs(wp.x));
     float bellyWhite = smoothstep(0.38, 0.22, p.y) * smoothstep(0.22, 0.06, abs(wp.x));
     float pawSocks = smoothstep(0.24, 0.10, p.y);
     float whiteMask = clamp(max(max(bib, bellyWhite), pawSocks) + hairVar * 0.06, 0.0, 1.0);
@@ -390,8 +390,8 @@ vec3 evaluateCoatColor(vec3 catPos, float strandRand, float tipFactor, int coatI
     float backToast = smoothstep(0.55, 0.95, p.y) * smoothstep(0.35, 0.0, abs(p.x)) * 0.55;
     vec3 col = mix(creamBody, toastedBack, backToast + mottle * 0.15);
 
-    float earPoint = smoothstep(1.06, 1.24, p.y) * smoothstep(0.75, 1.05, p.z);
-    float maskPoint = smoothstep(1.18, 1.42, p.z) * smoothstep(0.26, 0.05, abs(p.x));
+    float earPoint = smoothstep(1.04, 1.22, p.y) * smoothstep(0.65, 0.95, p.z);
+    float maskPoint = smoothstep(1.06, 1.30, p.z) * smoothstep(0.26, 0.05, abs(p.x));
     float pawPoint = smoothstep(0.36, 0.08, p.y);
     float tailPoint = isTail * smoothstep(-0.92, -1.32, p.z);
     float pointMask = clamp(max(max(earPoint, maskPoint), max(pawPoint, tailPoint)) + warp.x * 0.12, 0.0, 1.0);

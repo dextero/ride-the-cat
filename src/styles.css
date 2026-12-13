@@ -855,6 +855,14 @@ body[data-state='riding'] .gait-bar {
   text-decoration: underline;
 }
 
+/* Prevent bottom-left credit bar from colliding with centered gait dock on narrow desktop/tablet */
+@media (max-width: 1060px) {
+  .credit-note,
+  .credit-note-sep {
+    display: none;
+  }
+}
+
 /* Responsive adjustments for smaller screens */
 @media (max-width: 720px) {
   .hud-topleft {
