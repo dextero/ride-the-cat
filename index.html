@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Ride the Cat Simulator — 猫乗馬シミュレーター</title>
+    <meta
+      name="description"
+      content="Ride a house cat at tiny borrower scale through a sunlit apartment loop — prowl across woven rugs, duck under the coffee table, weave through potted Monstera jungles, and unleash 3 AM zoomies."
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23efe4d4'/%3E%3Cpath d='M14 48V20l13 11h10l13-11v28c0 5-4 8-18 8s-18-3-18-8z' fill='%23c8643c'/%3E%3Ccircle cx='25' cy='38' r='2.5' fill='%23fff8ef'/%3E%3Ccircle cx='39' cy='38' r='2.5' fill='%23fff8ef'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body data-mood="morning" data-state="initial">
+    <main id="ride" aria-label="Ride the Cat 3D Simulator">
+      <canvas
+        id="view"
+        role="img"
+        aria-label="First-person view riding a house cat through a giant sunlit apartment. Drag to look around."
+      ></canvas>
+
+      <!-- Subtle radial speed vignette during 3 AM Zoomies -->
+      <div id="zoomies-vignette" aria-hidden="true"></div>
+
+      <!-- Loading overlay (fades out once Three.js scene renders first frame) -->
+      <div id="loader" aria-live="polite">
+        <div class="loader-card">
+          <div class="loader-ears" aria-hidden="true"></div>
+          <p class="loader-title">Ride the Cat</p>
+          <p class="loader-sub">Warming up the sunbeam…</p>
+        </div>
+      </div>
+
+      <!-- Top-Left: Apartment Floor-Plan Mini-Map -->
+      <aside class="hud-topleft" aria-label="Apartment Map">
+        <div class="map-card">
+          <svg
+            id="ride-map"
+            viewBox="0 0 220 180"
+            role="group"
+            aria-label="Apartment trail map and quick travel points"
+          >
+            <!-- Floor plan silhouette -->
+            <rect x="10" y="12" width="200" height="156" rx="10" class="map-floor" />
+            <!-- Windows along north wall -->
+            <line x1="34" y1="12" x2="66" y2="12" class="map-window" />
+            <line x1="82" y1="12" x2="138" y2="12" class="map-window" />
+            <line x1="154" y1="12" x2="186" y2="12" class="map-window" />
+            <!-- Landmarks -->
+            <ellipse cx="110" cy="34" rx="16" ry="10" class="map-cushion" />
+            <rect x="130" y="54" width="52" height="58" rx="4" class="map-rug" />
+            <rect x="184" y="50" width="16" height="54" rx="4" class="map-furniture" />
+            <rect x="148" y="96" width="28" height="22" rx="3" class="map-table" />
+            <rect x="20" y="54" width="50" height="68" rx="3" class="map-tile" />
+            <rect x="26" y="34" width="18" height="16" rx="2" class="map-box" />
+            <circle cx="88" cy="140" r="8" class="map-plant" />
+            <circle cx="132" cy="142" r="8" class="map-plant" />
+            <circle cx="62" cy="150" r="9" class="map-plant" />
+
+            <!-- Closed trail spline path (populated dynamically from world spline) -->
+            <path id="map-trail" class="map-trail" d="" />
+
+            <!-- Live cat position & heading indicator -->
+            <g id="map-cat" transform="translate(110 34) rotate(0)">
+              <circle r="7" class="map-cat-halo" />
+              <polygon points="0,-6 4.5,4.5 0,2.2 -4.5,4.5" class="map-cat-arrow" />
+            </g>
+
+            <!-- Clickable warp dots -->
+            <g id="map-warps"></g>
+          </svg>
+          <div class="map-footer">
+            <span id="zone-label">Sunny Window Cushion</span>
+            <span id="speed-pill" class="speed-pill">Loafing</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Top-Right: Atmosphere, Pet, Sound, Fullscreen -->
+      <div class="corner-controls" role="toolbar" aria-label="Environment and Audio Controls">
+        <div class="pill-group" role="group" aria-label="Time of Day">
+          <button
+            type="button"
+            class="icon-btn"
+            data-mood-btn="morning"
+            aria-pressed="true"
+            title="Morning Sun"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="4.5" />
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            data-mood-btn="golden"
+            aria-pressed="false"
+            title="Golden Hour"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 16.5h18" />
+              <path d="M6.5 16.5a5.5 5.5 0 0 1 11 0" />
+              <path d="M12 5.5v2.5M5.8 9.2l1.8 1.5M18.2 9.2l-1.8 1.5M7 20h10" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            data-mood-btn="moonlight"
+            aria-pressed="false"
+            title="3 AM Moonlight"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z" />
+            </svg>
+          </button>
+        </div>
+
+        <button type="button" id="pet-btn" class="icon-btn solo" title="Pet the Cat's Head (P)">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 20.4s-6.8-4.4-9.1-8.2C1.2 9.4 2.8 5.5 6.4 5.5c2 0 3.4 1.1 4.1 2.2.7-1.1 2.1-2.2 4.1-2.2 3.6 0 5.2 3.9 3.5 6.7-2.3 3.8-6.1 8.2-6.1 8.2z" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          id="sound-btn"
+          class="icon-btn solo"
+          aria-pressed="true"
+          title="Toggle Sound"
+        >
+          <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4.5 9.5h3.8L13 5.5v13l-4.7-4H4.5z" />
+            <path d="M16.5 8.8a4.5 4.5 0 0 1 0 6.4M19.2 6.4a8 8 0 0 1 0 11.2" />
+          </svg>
+          <svg class="icon-sound-off" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4.5 9.5h3.8L13 5.5v13l-4.7-4H4.5z" />
+            <path d="M16.5 9.5l4.5 5M21 9.5l-4.5 5" />
+          </svg>
+        </button>
+
+        <button type="button" id="fullscreen-btn" class="icon-btn solo" title="Toggle Fullscreen">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Context-aware floating link near the Sunny Window Cushion -->
+      <a
+        id="cushion-link"
+        href="https://pet-the-cat.pages.dev/"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="cushion-link"
+      >
+        <span class="cushion-dot" aria-hidden="true"></span>
+        <span>Window Cushion · <strong>Pet the Cat ↗</strong></span>
+      </a>
+
+      <!-- Center Start Overlay (before riding begins) -->
+      <div id="start-overlay">
+        <div class="start-stack">
+          <h1 class="hero-title">Ride the Cat</h1>
+          <p class="hero-sub">Tiny rider · Giant sunlit apartment</p>
+          <button type="button" id="start-btn" class="start-btn" aria-label="Start Riding">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <polygon points="8.5,5.5 19.5,12 8.5,18.5" />
+            </svg>
+          </button>
+          <p class="start-hint">Drag to look around · Press <kbd>P</kbd> to pet ears</p>
+        </div>
+      </div>
+
+      <!-- Subtle floating feedback toast (e.g., "Mrrp! ♥", "3 AM Zoomies!") -->
+      <div id="toast" role="status" aria-live="polite"></div>
+
+      <!-- Bottom-Center: Gait Control Dock -->
+      <nav id="gait-bar" class="gait-bar" aria-label="Cat Movement Controls">
+        <button type="button" id="btn-turn" class="gait-btn" title="Turn Around (R)">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 14L4 9l5-5" />
+            <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+          </svg>
+          <span>Turn</span>
+        </button>
+
+        <div class="gait-divider" aria-hidden="true"></div>
+
+        <button type="button" class="gait-btn" data-gait="loaf" aria-pressed="false" title="Loaf / Stop (1)">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 16.5c0-4.2 3-7.5 7-7.5s7 3.3 7 7.5c0 1.2-.8 2-2 2H7c-1.2 0-2-.8-2-2z" />
+            <path d="M7.5 9.8L6.8 6.5l3 1.7M16.5 9.8l.7-3.3-3 1.7" />
+          </svg>
+          <span>Loaf</span>
+        </button>
+
+        <button type="button" class="gait-btn" data-gait="prowl" aria-pressed="true" title="Prowl (2)">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="8" cy="9" r="1.7" />
+            <circle cx="12" cy="7.5" r="1.7" />
+            <circle cx="16" cy="9" r="1.7" />
+            <path d="M8.5 14.8c0-2 1.6-3.3 3.5-3.3s3.5 1.3 3.5 3.3c0 1.4-1.2 2.4-3.5 2.4s-3.5-1-3.5-2.4z" />
+          </svg>
+          <span>Prowl</span>
+        </button>
+
+        <button type="button" class="gait-btn" data-gait="trot" aria-pressed="false" title="Trot (3)">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 15c2.2-3 4.8-4.5 8-4.5s5.8 1.5 8 4.5" />
+            <path d="M7 18l2-3M15 18l2-3M12 10.5V6.5l3 2" />
+          </svg>
+          <span>Trot</span>
+        </button>
+
+        <button
+          type="button"
+          class="gait-btn zoomies-btn"
+          data-gait="zoomies"
+          aria-pressed="false"
+          title="3 AM Zoomies! (4)"
+        >
+          <span class="stamina-wrap">
+            <svg class="stamina-ring" viewBox="0 0 36 36" aria-hidden="true">
+              <circle class="ring-track" cx="18" cy="18" r="15.5" />
+              <circle id="stamina-progress" class="ring-fill" cx="18" cy="18" r="15.5" />
+            </svg>
+            <svg class="zoomies-bolt" viewBox="0 0 24 24" aria-hidden="true">
+              <polygon points="13.5,2.5 5.5,13.5 11.5,13.5 10.5,21.5 18.5,10.5 12.5,10.5" />
+            </svg>
+          </span>
+          <span>Zoomies</span>
+        </button>
+      </nav>
+
+      <!-- Bottom-Left: Coat Picker & Companion Links -->
+      <div class="hud-bottomleft">
+        <div class="coat-picker" id="coat-picker">
+          <button
+            type="button"
+            id="coat-toggle"
+            class="coat-toggle"
+            aria-expanded="false"
+            aria-controls="coat-drawer"
+          >
+            <span id="active-swatch" class="swatch-dot"></span>
+            <span id="active-coat-name">Orange Tabby</span>
+            <svg class="chevron" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M6 12l4-4 4 4" />
+            </svg>
+          </button>
+
+          <div id="coat-drawer" class="coat-drawer" hidden>
+            <div class="drawer-header">Choose your cat</div>
+            <div id="coat-grid" class="coat-grid" role="group" aria-label="Cat coat patterns"></div>
+            <label class="chonk-row" for="chonk-slider">
+              <span>Chonkiness</span>
+              <input
+                type="range"
+                id="chonk-slider"
+                min="0.85"
+                max="1.28"
+                step="0.01"
+                value="1.0"
+              />
+            </label>
+          </div>
+        </div>
+
+        <footer class="credit-links" aria-label="Related simulators">
+          <a href="https://pet-the-cat.pages.dev/" target="_blank" rel="noopener noreferrer">Pet the Cat</a>
+          <span aria-hidden="true">·</span>
+          <a href="https://ride-the-horse.pages.dev/" target="_blank" rel="noopener noreferrer">Ride the Horse</a>
+          <span aria-hidden="true">·</span>
+          <span class="credit-note">Unofficial companion</span>
+        </footer>
+      </div>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
